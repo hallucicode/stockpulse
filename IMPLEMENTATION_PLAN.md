@@ -90,6 +90,8 @@ Phases 0 through 13 have shipped (plus the 9.5 / 11.x sub-phases for ESLint, vit
 - Phase 14 — Trade card UI
 - Phase 15a — Backtest: historical data + viewer
 - Phase 15b — Backtest: walk-forward simulator + minimal UI
+- Phase 15b.1 — Backtest: signal filters
+- Phase 15b.2 — Backtest: same-bar entry+exit bug fix
 
 Each carries a "Deferred" sub-section — those deferrals are either folded into the relevant upcoming phase below or live in the "Unscheduled — open backlog" section at the bottom of this file.
 
@@ -132,26 +134,69 @@ UI from day one: you see historical-data quality (15a) before the backtest depen
 
 ---
 
-### Phase 15c — Metrics + per-regime + per-signal attribution
+### Phase 15c — Metrics + per-signal attribution + weight tuning
 
-**Goal:** turn raw `BacktestTrade[]` into the professional metrics that tell you whether the strategy is worth running.
+**Rescoped from the original "polish on top" 1.5-day version.** The Phase 15b + 15b.1 + 15b.2 verification dive showed the technical-only backtest returns **-22% to -47%** with **24% win rate** across all filter settings. The bug fix in 15b.2 recovered only ~1.4% of that. The remaining loss is honest: `SCORING_WEIGHTS` was tuned by intuition when Phase 2 shipped and was never validated by backtest.
+
+CLAUDE.md rule: *"every weight change must be backtested and validated"*. We've been violating that since Phase 2. 15c fixes it.
+
+**The goal, concretely:** get STRONG BUY signal to have **expectancy ≥ $0/trade**. If achievable, the app is no longer showing net-negative recommendations. If not, we've earned the right to spend Phase 15.x on catalyst reconstruction or downgrade STRONG BUY's UI treatment.
 
 **Ships:**
-- **`src/lib/backtest-metrics.ts`** (pure):
-  - `computeMetrics(trades, equityCurve)` → returns:
-    - **Returns**: total return %, CAGR, avg win/loss.
-    - **Risk-adjusted**: Sharpe (annualised), Sortino (downside-only), Calmar.
-    - **Drawdown**: max DD %, longest DD duration, time underwater fraction.
-    - **Trade quality**: win rate, profit factor, expectancy per trade.
-  - `computePerRegimeMetrics(trades)` — same metrics grouped by Phase 6 regime active at entry. Catches "strategy great in trending_up, disaster in trending_down".
-  - `computePerSignalAttribution(trades)` — per signal type (RSI oversold, MACD cross, insider cluster, etc.), aggregate P&L of trades where that signal was active. Catches "score is positive overall because catalyst weight is doing all the work; RSI signals are net-negative".
-- **`runBacktest` pipeline updated** to embed metrics + per-regime + per-signal in the `BacktestResult`.
-- **Markdown report generator** — `formatReport(result): string` saves to `/data/backtest-reports/<runId>.md`. Useful for sharing in PR descriptions.
-- **UI: `/backtest` page extended** — three new tabs after the trade list: "Metrics", "By Regime", "By Signal". Tight metrics tables; sortable.
 
-**Tests:** each metric vs hand-computed reference, per-regime grouping correctness, per-signal attribution sums, markdown snapshot, UI tab switching + sorting.
+- **`src/lib/backtest-metrics.ts`** (pure) — original scope preserved:
+  - `computeMetrics(trades, equityCurve)`: CAGR, Sharpe (annualised), Sortino, Calmar, max DD %, longest DD duration, time underwater fraction, win rate, profit factor, expectancy per trade, avg win, avg loss.
 
-**Effort: ~1.5 days.**
+- **`src/lib/backtest-attribution.ts`** (pure) — **new critical module**:
+  - `computePerSignalAttribution(trades)`: for each signal type present in `signalsAtEntry` across the trade list, compute:
+    - Trade count where this signal fired
+    - Win rate for that subset
+    - Avg P&L per trade with this signal
+    - Total P&L contribution
+    - **Expectancy per trade** = win_rate × avg_win − loss_rate × avg_loss
+  - This is the **diagnostic** — reveals which signals are net-positive contributors vs which are net-negative drag.
+
+- **`src/lib/weight-tuner.ts`** (pure) — **new module**:
+  - `suggestWeights(currentWeights, attribution)` → suggested new weights + diff explanation.
+  - Heuristic: signals with expectancy > 0 keep or amplify weight (proportional to expectancy); signals with expectancy ≤ 0 get their weight zeroed or halved.
+  - NOT a grid-search optimiser (that's still deferred to backlog); this is a **data-driven single-pass adjustment** based on observed attribution.
+  - Returns a structured diff `{ signalName, oldWeight, newWeight, reason }[]` so the change is reviewable before applied to code.
+
+- **`GET /api/backtest/runs/[id]/attribution`** — per-signal breakdown for one persisted run.
+- **`GET /api/backtest/runs/[id]/metrics`** — CAGR / Sharpe / DD / etc. for one persisted run.
+
+- **UI: `/backtest` page extended** with two new tabs:
+  - **"Metrics"** — clean table of Sharpe / Sortino / max DD / time underwater / profit factor / expectancy. One row per metric with a hint of what "good" looks like.
+  - **"By Signal"** — sortable table: signal type, trade count, win rate, expectancy, total contribution. Colour-coded (green expectancy = keep, red = kill).
+  - **"Suggest weights" button** on the By Signal tab → shows a modal with the proposed diff and a "Copy to clipboard" for pasting into `config.ts`.
+
+**The iteration loop this enables:**
+1. Run a backtest with current `SCORING_WEIGHTS`.
+2. Open "By Signal" tab — see which signals drag.
+3. Click "Suggest weights" → get a proposed diff.
+4. Manually update `SCORING_WEIGHTS` in `src/lib/config.ts` with the suggestion.
+5. Re-backtest. Verify STRONG BUY expectancy moved up.
+6. Repeat until expectancy > $0.
+7. Commit the tuned weights.
+
+**Success criteria (concrete):**
+- ✅ STRONG BUY expectancy > $0/trade → app is non-harmful, ship 15c, defer 15.x indefinitely.
+- ⚠️ STRONG BUY improves but stays negative → decide between Phase 15.x (catalyst reconstruction) or UI honesty (show expected value alongside recommendations).
+- ❌ STRONG BUY doesn't improve at all → technical layer is fundamentally noise. Downgrade STRONG BUY's strength wording OR invest fully in Phase 15.x.
+
+**Tests:**
+- Each metric formula vs a hand-computed reference trade set.
+- Attribution correctness: synthetic trades with known signals-at-entry, assert per-signal P&L sums match.
+- Weight tuner: synthetic attribution → assert positive-EV signals go up, negative-EV signals go down.
+- API + UI tests.
+
+**Deliberately out of scope (deferred to backlog or later phases):**
+- Full grid-search / gradient-based weight optimisation — stays in backlog. This phase does *one-pass data-driven adjustment*, not multi-parameter optimisation. Discipline against overfitting on the 1-year test window.
+- Per-regime metrics (moved from original 15c scope) — cut because we don't have historical regime reconstruction; regime is captured at time of trade but not measured over the test window. Add when Phase 15.x catalyst work reconstructs regime states.
+- Markdown report generator — cut for scope tightness. The two new UI tabs subsume its usefulness.
+- Charts — still 15d.
+
+**Effort: ~3 days.** (up from original 1.5). The new attribution + tuner modules + iteration loop are the bulk of the added time.
 
 ---
 
@@ -181,10 +226,10 @@ UI from day one: you see historical-data quality (15a) before the backtest depen
 
 | Sub-phase | Effort | Cumulative |
 |---|---|---|
-| 15c — Metrics + attribution | 1.5 d | 1.5 d |
-| 15d — Charts + polish | 1.5 d | 3 d |
+| 15c — Metrics + attribution + weight tuning | 3 d | 3 d |
+| 15d — Charts + polish | 1.5 d | 4.5 d |
 
-**~3 days remaining.** 15a + 15b shipped (see [`DONE.md`](./DONE.md)).
+**~4.5 days remaining.** 15a + 15b (+ 15b.1 filters + 15b.2 bug fix) shipped (see [`DONE.md`](./DONE.md)). 15c scope expanded from 1.5 → 3 d after the 15b.2 verification dive revealed `SCORING_WEIGHTS` was never validated by backtest.
 
 ---
 
@@ -437,17 +482,17 @@ Per the "default to skepticism" principle in the Guiding Principles section:
 
 | # | Phase | Effort | Cumulative remaining |
 |---|---|---|---|
-| 15c | Backtest — metrics + attribution | 1.5 d | 1.5 d |
-| 15d | Backtest — charts + polish *(GATE clears here)* | 1.5 d | 3 d |
-| 16 | Paper trading | 4 d (+ 12 mo soak) | 7 d |
-| 16.1 | Paper-trade carve-out for audit-log prune | 0.5 d | 7.5 d |
-| 17 | Postgres migration | 1.5 d | 9 d |
-| 18 | Decay monitoring | 3 d | 12 d |
-| 19 | Alternative data | 5 d | 17 d |
-| 20 | Portfolio optimization | 5 d | 22 d |
-| 21 | Cost-bearing AI *(gated on 15d)* | 3–15 d | up to 37 d |
+| 15c | Backtest — metrics + attribution + weight tuning | 3 d | 3 d |
+| 15d | Backtest — charts + polish *(GATE clears here)* | 1.5 d | 4.5 d |
+| 16 | Paper trading | 4 d (+ 12 mo soak) | 8.5 d |
+| 16.1 | Paper-trade carve-out for audit-log prune | 0.5 d | 9 d |
+| 17 | Postgres migration | 1.5 d | 10.5 d |
+| 18 | Decay monitoring | 3 d | 13.5 d |
+| 19 | Alternative data | 5 d | 18.5 d |
+| 20 | Portfolio optimization | 5 d | 23.5 d |
+| 21 | Cost-bearing AI *(gated on 15d)* | 3–15 d | up to 38.5 d |
 
-**~3 days to reach Phase 16** (paper trading), then **~4–5 weeks** of remaining build before the 12-month soak begins. Phase 15 (split 15a–d; 15a + 15b done) is the gate that unlocks weight re-tuning, Phase 16, and Phase 21 (LLM enhancements).
+**~4.5 days to reach Phase 16** (paper trading), then **~4–5 weeks** of remaining build before the 12-month soak begins. Phase 15 (split 15a–d; 15a + 15b + 15b.1 + 15b.2 done) is the gate that unlocks weight re-tuning, Phase 16, and Phase 21 (LLM enhancements).
 
 ### What's "left behind" at the bottom — and why that's intentional now
 
