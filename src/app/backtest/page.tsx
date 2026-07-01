@@ -10,9 +10,59 @@
 // Charts (equity curve, drawdown) and per-regime / per-signal
 // attribution land in 15c and 15d. This page is intentionally minimal.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { log } from "@/lib/logger";
+
+interface BacktestMetrics {
+  totalReturn: number;
+  cagr: number;
+  windowDays: number;
+  sharpe: number;
+  sortino: number;
+  calmar: number;
+  maxDrawdown: number;
+  longestDrawdownDays: number;
+  timeUnderwater: number;
+  winRate: number;
+  profitFactor: number;
+  expectancy: number;
+  avgWin: number;
+  avgLoss: number;
+  tradeCount: number;
+}
+
+interface SignalAttribution {
+  signal: string;
+  tradeCount: number;
+  winRate: number;
+  avgPL: number;
+  totalPL: number;
+  expectancy: number;
+  avgWin: number;
+  avgLoss: number;
+}
+
+interface WeightSuggestion {
+  weightKey: string;
+  signal: string;
+  oldWeight: number;
+  newWeight: number;
+  delta: number;
+  expectancy: number;
+  tradeCount: number;
+  reason: string;
+}
+
+interface AttributionResponse {
+  runId: string;
+  attribution: SignalAttribution[];
+  suggestion: {
+    suggestions: WeightSuggestion[];
+    unmappedSignals: string[];
+    untouchedKeys: string[];
+  };
+}
 
 interface BacktestSummary {
   symbolsConsidered: number;
@@ -107,11 +157,48 @@ export default function BacktestPage() {
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<ProgressState | null>(null);
   const [result, setResult] = useState<BacktestResult | null>(null);
+  const [runId, setRunId] = useState<string | null>(null);
   const [tradesPage, setTradesPage] = useState(0);
+  // Phase 15c: three tabs after the run completes.
+  const [activeTab, setActiveTab] = useState<"trades" | "metrics" | "bySignal">(
+    "trades"
+  );
+  const [metrics, setMetrics] = useState<BacktestMetrics | null>(null);
+  const [attribution, setAttribution] = useState<AttributionResponse | null>(
+    null
+  );
+  const [showSuggestModal, setShowSuggestModal] = useState(false);
+
+  // Phase 15c: when the user switches to Metrics or By Signal tabs and
+  // we have a persisted runId, fetch on demand. Results cached so
+  // repeat tab-clicks don't re-fetch.
+  useEffect(() => {
+    if (!runId) return;
+    if (activeTab === "metrics" && !metrics) {
+      fetch(`/api/backtest/runs/${runId}/metrics`)
+        .then((r) => (r.ok ? r.json() : Promise.reject(r)))
+        .then((body) => setMetrics(body.metrics))
+        .catch((err) =>
+          log.warn("backtest-page", "metrics.fetch.failure", { error: err })
+        );
+    }
+    if (activeTab === "bySignal" && !attribution) {
+      fetch(`/api/backtest/runs/${runId}/attribution`)
+        .then((r) => (r.ok ? r.json() : Promise.reject(r)))
+        .then((body) => setAttribution(body))
+        .catch((err) =>
+          log.warn("backtest-page", "attribution.fetch.failure", { error: err })
+        );
+    }
+  }, [runId, activeTab, metrics, attribution]);
 
   const handleRun = async () => {
     setRunning(true);
     setResult(null);
+    setRunId(null);
+    setMetrics(null);
+    setAttribution(null);
+    setActiveTab("trades");
     setTradesPage(0);
     setProgress({
       startedAt: Date.now(),
@@ -179,6 +266,7 @@ export default function BacktestPage() {
             );
           } else if (event.kind === "done") {
             finalResult = event.result;
+            setRunId(event.runId);
           } else if (event.kind === "error") {
             streamError = event.message;
           }
@@ -479,8 +567,34 @@ export default function BacktestPage() {
         </div>
       )}
 
-      {/* Trade list */}
-      {result && result.trades.length > 0 && pagedTrades && (
+      {/* Phase 15c: tab bar — Trades / Metrics / By Signal. */}
+      {result && (
+        <div className="flex gap-1 mb-3 border-b border-white/[0.06]">
+          {(
+            [
+              ["trades", "Trades"],
+              ["metrics", "Metrics"],
+              ["bySignal", "By Signal"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setActiveTab(id)}
+              className={`px-3 py-1.5 text-[11px] font-semibold border-none cursor-pointer transition-colors ${
+                activeTab === id
+                  ? "text-cyan-300 border-b-2 border-cyan-400"
+                  : "text-slate-500 hover:text-slate-400"
+              }`}
+              style={{ background: "transparent" }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Trade list — only when Trades tab is active */}
+      {result && result.trades.length > 0 && pagedTrades && activeTab === "trades" && (
         <div className="rounded-lg border border-white/[0.06] overflow-hidden">
           <table className="w-full text-[11px]">
             <thead>
@@ -559,13 +673,237 @@ export default function BacktestPage() {
       )}
 
       {/* No-trades note when summary is present but list is empty */}
-      {result && result.trades.length === 0 && (
+      {result && result.trades.length === 0 && activeTab === "trades" && (
         <div className="rounded-lg border border-white/[0.06] p-3 text-[11px] text-slate-500 text-center">
           No trades generated in this window. Either the strategy didn&apos;t
           fire on any cached symbol, or the date range is too short. Try a
           wider range or check /historical for data availability.
         </div>
       )}
+
+      {/* Metrics tab */}
+      {result && activeTab === "metrics" && (
+        <div className="rounded-lg border border-white/[0.06] p-3">
+          {metrics === null ? (
+            <div className="text-slate-500 text-sm text-center py-6">
+              Loading metrics…
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-[11px] font-mono">
+              <MetricRow label="CAGR" value={fmtPct(metrics.cagr)} />
+              <MetricRow label="Total return" value={fmtPct(metrics.totalReturn)} />
+              <MetricRow label="Sharpe" value={metrics.sharpe.toFixed(2)} hint="> 1 = good, > 2 = great" />
+              <MetricRow label="Sortino" value={metrics.sortino.toFixed(2)} hint="> Sharpe (uses downside only)" />
+              <MetricRow label="Calmar" value={metrics.calmar.toFixed(2)} hint="CAGR / max drawdown" />
+              <MetricRow label="Max drawdown" value={fmtPct(-metrics.maxDrawdown)} hint="lower is better" />
+              <MetricRow label="Longest drawdown" value={`${metrics.longestDrawdownDays} d`} />
+              <MetricRow label="Time underwater" value={fmtPct(metrics.timeUnderwater)} />
+              <MetricRow label="Win rate" value={fmtPct(metrics.winRate)} hint="> 35% typically needed with 1.8:1 win/loss" />
+              <MetricRow label="Profit factor" value={metrics.profitFactor === Infinity ? "∞" : metrics.profitFactor.toFixed(2)} hint="> 1 = profitable" />
+              <MetricRow label="Expectancy / trade" value={fmtDollar(metrics.expectancy)} hint="the number that must be > 0" />
+              <MetricRow label="Avg win" value={fmtDollar(metrics.avgWin)} />
+              <MetricRow label="Avg loss" value={fmtDollar(metrics.avgLoss)} />
+              <MetricRow label="Trade count" value={metrics.tradeCount.toString()} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* By Signal tab */}
+      {result && activeTab === "bySignal" && (
+        <div className="rounded-lg border border-white/[0.06]">
+          {attribution === null ? (
+            <div className="text-slate-500 text-sm text-center py-6">
+              Loading attribution…
+            </div>
+          ) : attribution.attribution.length === 0 ? (
+            <div className="text-slate-500 text-sm text-center py-6">
+              No signals attributed. Run a backtest that generates trades first.
+            </div>
+          ) : (
+            <>
+              <div className="flex justify-between items-center p-3 border-b border-white/[0.04]">
+                <div className="text-[10px] text-slate-500 uppercase tracking-wider">
+                  Per-signal expectancy · sorted best → worst
+                </div>
+                <button
+                  onClick={() => setShowSuggestModal(true)}
+                  className="px-3 py-1 rounded-md text-[10px] font-semibold bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 cursor-pointer hover:bg-cyan-500/20"
+                >
+                  Suggest weights
+                </button>
+              </div>
+              <table className="w-full text-[11px]">
+                <thead>
+                  <tr className="bg-white/[0.03] text-slate-500 uppercase tracking-wider text-[9px]">
+                    <th className="text-left px-2 py-1.5 font-semibold">Signal</th>
+                    <th className="text-right px-2 py-1.5 font-semibold">Trades</th>
+                    <th className="text-right px-2 py-1.5 font-semibold">Win rate</th>
+                    <th className="text-right px-2 py-1.5 font-semibold">Avg P&L</th>
+                    <th className="text-right px-2 py-1.5 font-semibold">Total P&L</th>
+                    <th className="text-right px-2 py-1.5 font-semibold">Expectancy</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attribution.attribution.map((row) => (
+                    <tr
+                      key={row.signal}
+                      className="border-t border-white/[0.04]"
+                    >
+                      <td className="px-2 py-1.5 font-semibold">{row.signal}</td>
+                      <td className="px-2 py-1.5 text-right font-mono text-slate-400">
+                        {row.tradeCount}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono">
+                        {fmtPct(row.winRate)}
+                      </td>
+                      <td
+                        className={`px-2 py-1.5 text-right font-mono ${row.avgPL >= 0 ? "text-emerald-400" : "text-rose-400"}`}
+                      >
+                        {fmtDollar(row.avgPL)}
+                      </td>
+                      <td
+                        className={`px-2 py-1.5 text-right font-mono ${row.totalPL >= 0 ? "text-emerald-400" : "text-rose-400"}`}
+                      >
+                        {fmtDollar(row.totalPL)}
+                      </td>
+                      <td
+                        className={`px-2 py-1.5 text-right font-mono font-bold ${row.expectancy >= 0 ? "text-emerald-300" : "text-rose-300"}`}
+                      >
+                        {fmtDollar(row.expectancy)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Suggest weights modal */}
+      {showSuggestModal && attribution && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+          onClick={() => setShowSuggestModal(false)}
+        >
+          <div
+            className="bg-[var(--bg-card)] rounded-lg border border-white/[0.1] p-4 max-w-3xl w-full max-h-[80vh] overflow-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <div className="text-sm font-bold text-cyan-300">
+                🔧 Suggested weight changes
+              </div>
+              <button
+                onClick={() => {
+                  const patch = attribution.suggestion.suggestions
+                    .map((s) => `  ${s.weightKey}: ${s.newWeight}, // was ${s.oldWeight} · ${s.reason}`)
+                    .join("\n");
+                  navigator.clipboard.writeText(patch).then(
+                    () => toast.success("Copied to clipboard — paste into SCORING_WEIGHTS"),
+                    () => toast.error("Copy failed")
+                  );
+                }}
+                className="px-3 py-1 rounded-md text-[10px] font-semibold bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 cursor-pointer hover:bg-cyan-500/20"
+              >
+                Copy to clipboard
+              </button>
+            </div>
+            <div className="text-[10px] text-slate-500 mb-3">
+              Paste into <code>SCORING_WEIGHTS</code> in <code>src/lib/config.ts</code>,
+              re-run the backtest, and check if expectancy improved. Iterate until
+              STRONG BUY expectancy is above zero.
+            </div>
+            {attribution.suggestion.suggestions.length === 0 ? (
+              <div className="text-slate-500 text-sm text-center py-4">
+                No signals had enough sample size to suggest a change.
+              </div>
+            ) : (
+              <table className="w-full text-[11px]">
+                <thead>
+                  <tr className="bg-white/[0.03] text-slate-500 uppercase tracking-wider text-[9px]">
+                    <th className="text-left px-2 py-1.5">Signal</th>
+                    <th className="text-right px-2 py-1.5">Old</th>
+                    <th className="text-right px-2 py-1.5">→</th>
+                    <th className="text-right px-2 py-1.5">New</th>
+                    <th className="text-left px-2 py-1.5">Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attribution.suggestion.suggestions.map((s) => (
+                    <tr key={s.weightKey} className="border-t border-white/[0.04]">
+                      <td className="px-2 py-1.5">{s.signal}</td>
+                      <td className="px-2 py-1.5 text-right font-mono text-slate-400">
+                        {s.oldWeight}
+                      </td>
+                      <td className="px-2 py-1.5 text-right text-slate-500">→</td>
+                      <td
+                        className={`px-2 py-1.5 text-right font-mono font-bold ${s.delta > 0 ? "text-emerald-300" : s.delta < 0 ? "text-rose-300" : "text-slate-400"}`}
+                      >
+                        {s.newWeight}
+                      </td>
+                      <td className="px-2 py-1.5 text-[10px] text-slate-500">
+                        {s.reason}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {attribution.suggestion.unmappedSignals.length > 0 && (
+              <div className="mt-3 text-[10px] text-amber-300">
+                ⚠ Unmapped signal labels (add to SIGNAL_LABEL_TO_WEIGHT_KEY):{" "}
+                {attribution.suggestion.unmappedSignals.join(", ")}
+              </div>
+            )}
+            <div className="mt-3 flex justify-end">
+              <button
+                onClick={() => setShowSuggestModal(false)}
+                className="px-3 py-1 rounded-md text-[10px] font-semibold bg-white/[0.05] border border-white/[0.1] text-slate-400 cursor-pointer hover:bg-white/[0.08]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Format a fraction as a percent string, e.g. 0.245 → "+24.5%". */
+function fmtPct(fraction: number): string {
+  if (!Number.isFinite(fraction)) return "—";
+  const pct = fraction * 100;
+  const sign = pct > 0 ? "+" : "";
+  return `${sign}${pct.toFixed(2)}%`;
+}
+
+function fmtDollar(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  const sign = v > 0 ? "+" : v < 0 ? "-" : "";
+  return `${sign}$${Math.abs(v).toFixed(2)}`;
+}
+
+function MetricRow({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+}) {
+  return (
+    <div className="flex items-baseline justify-between border-b border-white/[0.03] pb-1">
+      <div className="flex flex-col">
+        <span className="text-slate-400">{label}</span>
+        {hint && (
+          <span className="text-[9px] text-slate-600 font-normal">{hint}</span>
+        )}
+      </div>
+      <span className="text-slate-100 font-bold">{value}</span>
     </div>
   );
 }
