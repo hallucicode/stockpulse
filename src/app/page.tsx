@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useStore } from "@/hooks/use-store";
 import { useDataFetcher } from "@/hooks/use-data";
 import { ScannerView } from "@/components/scanner-view";
@@ -117,6 +118,13 @@ export default function HomePage() {
             </nav>
           )}
           <RegimePill regime={regime} />
+          <Link
+            href="/admin"
+            className="px-2.5 py-1 rounded-md text-[10px] font-semibold tracking-wider uppercase text-slate-500 hover:text-slate-300 hover:bg-slate-800/50 transition-colors"
+            title="Internal tools: backtest, historical bars, logs"
+          >
+            Admin
+          </Link>
         </div>
       </div>
 
