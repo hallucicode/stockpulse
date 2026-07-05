@@ -41,6 +41,24 @@ export const INDICATOR_CONFIG = {
 // ─── Score weights for analyzeStock ───
 // Positive = bullish push, negative = bearish push.
 // All weights here so backtest-driven re-tuning is one-file.
+// Phase 15c note: we tried applying the tuner's suggestions (zero out
+// every strongly-negative-EV signal) and the backtest got WORSE:
+// -21% → -41%, expectancy -$50 → -$87. The tuner correctly identifies
+// which signals are net-negative in aggregate, but one-shot zeroing
+// doesn't work because per-signal attribution measures a signal's
+// performance WHEN OTHER SIGNALS ARE ALSO PRESENT (collinearity).
+//
+// Killing supporting signals shifts the composite score's fire-condition
+// onto the single remaining +EV signal, which then fires on setups
+// where it wasn't previously the *marginal* contributor — and performs
+// differently there. Fixing this requires either:
+//   (a) a proper factor model (partial correlation, gradient-based
+//       optimisation), or
+//   (b) historical catalyst reconstruction so the score aggregates
+//       genuinely-orthogonal information (technical + fundamental).
+//
+// Both options are Phase 15.x scope. Original weights preserved below.
+// See DONE.md Phase 15c section for the iteration log + reasoning.
 export const SCORING_WEIGHTS = {
   rsiOversold: 30,
   rsiLow: 15,

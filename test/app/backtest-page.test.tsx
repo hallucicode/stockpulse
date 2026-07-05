@@ -245,4 +245,369 @@ describe("BacktestPage", () => {
     fireEvent.click(screen.getByText("Next"));
     expect(screen.getByText(/Page 2 of 2/)).toBeInTheDocument();
   });
+
+  // Phase 15c: tabs + Metrics tab + By Signal tab + Suggest weights modal.
+  describe("15c tabs", () => {
+    const FAKE_METRICS = {
+      totalReturn: -0.211,
+      cagr: -0.28,
+      windowDays: 190,
+      sharpe: -1.83,
+      sortino: -1.4,
+      calmar: 0.5,
+      maxDrawdown: 0.27,
+      longestDrawdownDays: 45,
+      timeUnderwater: 0.6,
+      winRate: 0.231,
+      profitFactor: 0.85,
+      expectancy: -50.74,
+      avgWin: 269.12,
+      avgLoss: -147.89,
+      tradeCount: 208,
+    };
+
+    const FAKE_ATTRIBUTION = {
+      runId: "r0",
+      attribution: [
+        {
+          signal: "Capitulation Volume",
+          tradeCount: 12,
+          winRate: 0.417,
+          avgPL: 15.2,
+          totalPL: 182.4,
+          expectancy: 6.53,
+          avgWin: 120,
+          avgLoss: -75,
+        },
+        {
+          signal: "RSI Oversold",
+          tradeCount: 49,
+          winRate: 0.143,
+          avgPL: -80,
+          totalPL: -3920,
+          expectancy: -96.31,
+          avgWin: 200,
+          avgLoss: -145,
+        },
+      ],
+      suggestion: {
+        suggestions: [
+          {
+            weightKey: "rsiOversold",
+            signal: "RSI Oversold",
+            oldWeight: 30,
+            newWeight: 0,
+            delta: -30,
+            expectancy: -96.31,
+            tradeCount: 49,
+            reason:
+              "strongly -EV: expectancy=$-96.31/trade (< $-20) → zero out",
+          },
+          {
+            weightKey: "capitulationVolume",
+            signal: "Capitulation Volume",
+            oldWeight: 15,
+            newWeight: 15,
+            delta: 0,
+            expectancy: 6.53,
+            tradeCount: 12,
+            reason: "+EV: expectancy=+$6.53/trade over 12 trades → boost",
+          },
+        ],
+        unmappedSignals: ["Some Unknown Signal"],
+        untouchedKeys: ["weeklyDipThreshold"],
+      },
+    };
+
+    /** Set up a fetch mock that:
+     *   - streams a done event for POST /api/backtest/run
+     *   - returns FAKE_METRICS or FAKE_ATTRIBUTION for the GET endpoints
+     */
+    function setupFetch(overrides: {
+      metrics?: unknown;
+      attribution?: unknown;
+      metricsFail?: boolean;
+      attributionFail?: boolean;
+    } = {}) {
+      global.fetch = vi.fn().mockImplementation((url: string) => {
+        if (url.includes("/api/backtest/run") && !url.includes("/runs/")) {
+          return Promise.resolve(
+            ndjsonStreamResponse([
+              { kind: "start" },
+              { kind: "done", runId: "r0", result: FULL_RESULT },
+            ])
+          );
+        }
+        if (url.includes("/metrics")) {
+          if (overrides.metricsFail) {
+            return Promise.resolve({ ok: false, status: 500 });
+          }
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              runId: "r0",
+              metrics: overrides.metrics ?? FAKE_METRICS,
+            }),
+          });
+        }
+        if (url.includes("/attribution")) {
+          if (overrides.attributionFail) {
+            return Promise.resolve({ ok: false, status: 500 });
+          }
+          return Promise.resolve({
+            ok: true,
+            json: async () =>
+              overrides.attribution ?? FAKE_ATTRIBUTION,
+          });
+        }
+        return Promise.resolve({ ok: false, status: 404 });
+      }) as unknown as typeof fetch;
+    }
+
+    it("renders tab bar after run completes", async () => {
+      setupFetch();
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      // "Trades" is also a summary-card label, so target the tab bar
+      // via the sibling tab labels which are unambiguous.
+      await waitFor(() =>
+        expect(screen.getByText("By Signal")).toBeInTheDocument()
+      );
+      expect(screen.getByText("Metrics")).toBeInTheDocument();
+      // Both a summary-card "Trades" and a tab-bar "Trades" render, so
+      // getAllByText should find at least two.
+      expect(screen.getAllByText("Trades").length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("Metrics tab fetches + renders metrics grid", async () => {
+      setupFetch();
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => expect(screen.getByText("Metrics")).toBeInTheDocument());
+      fireEvent.click(screen.getByText("Metrics"));
+      // Await one of the specific metric labels/values.
+      await waitFor(() => {
+        expect(screen.getByText("Sharpe")).toBeInTheDocument();
+        expect(screen.getByText("-1.83")).toBeInTheDocument();
+        expect(screen.getByText("Expectancy / trade")).toBeInTheDocument();
+      });
+    });
+
+    it("Metrics tab shows loading state before response", async () => {
+      let resolve: (v: unknown) => void = () => {};
+      const pending = new Promise((r) => (resolve = r));
+      global.fetch = vi.fn().mockImplementation((url: string) => {
+        if (url.includes("/api/backtest/run") && !url.includes("/runs/")) {
+          return Promise.resolve(
+            ndjsonStreamResponse([
+              { kind: "start" },
+              { kind: "done", runId: "r0", result: FULL_RESULT },
+            ])
+          );
+        }
+        if (url.includes("/metrics")) return pending;
+        return Promise.resolve({ ok: false, status: 404 });
+      }) as unknown as typeof fetch;
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => screen.getByText("Metrics"));
+      fireEvent.click(screen.getByText("Metrics"));
+      expect(await screen.findByText(/Loading metrics/)).toBeInTheDocument();
+      resolve({
+        ok: true,
+        json: async () => ({ metrics: FAKE_METRICS }),
+      });
+    });
+
+    it("Metrics tab is resilient to fetch failure (silently swallows)", async () => {
+      setupFetch({ metricsFail: true });
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => screen.getByText("Metrics"));
+      fireEvent.click(screen.getByText("Metrics"));
+      // Loading state should stay because metrics never populated.
+      await waitFor(() =>
+        expect(screen.getByText(/Loading metrics/)).toBeInTheDocument()
+      );
+    });
+
+    it("By Signal tab fetches + renders attribution table", async () => {
+      setupFetch();
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => screen.getByText("By Signal"));
+      fireEvent.click(screen.getByText("By Signal"));
+      await waitFor(() => {
+        expect(screen.getByText("Capitulation Volume")).toBeInTheDocument();
+        expect(screen.getByText("RSI Oversold")).toBeInTheDocument();
+        expect(screen.getByText("Suggest weights")).toBeInTheDocument();
+      });
+    });
+
+    it("By Signal tab shows loading state before response", async () => {
+      let resolve: (v: unknown) => void = () => {};
+      const pending = new Promise((r) => (resolve = r));
+      global.fetch = vi.fn().mockImplementation((url: string) => {
+        if (url.includes("/api/backtest/run") && !url.includes("/runs/")) {
+          return Promise.resolve(
+            ndjsonStreamResponse([
+              { kind: "start" },
+              { kind: "done", runId: "r0", result: FULL_RESULT },
+            ])
+          );
+        }
+        if (url.includes("/attribution")) return pending;
+        return Promise.resolve({ ok: false, status: 404 });
+      }) as unknown as typeof fetch;
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => screen.getByText("By Signal"));
+      fireEvent.click(screen.getByText("By Signal"));
+      expect(
+        await screen.findByText(/Loading attribution/)
+      ).toBeInTheDocument();
+      resolve({ ok: true, json: async () => FAKE_ATTRIBUTION });
+    });
+
+    it("By Signal tab shows empty state when attribution is empty", async () => {
+      setupFetch({
+        attribution: {
+          runId: "r0",
+          attribution: [],
+          suggestion: {
+            suggestions: [],
+            unmappedSignals: [],
+            untouchedKeys: [],
+          },
+        },
+      });
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => screen.getByText("By Signal"));
+      fireEvent.click(screen.getByText("By Signal"));
+      await waitFor(() => {
+        expect(
+          screen.getByText(/No signals attributed/)
+        ).toBeInTheDocument();
+      });
+    });
+
+    it("Suggest weights modal opens + shows the diff + closes on click-outside", async () => {
+      setupFetch();
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => screen.getByText("By Signal"));
+      fireEvent.click(screen.getByText("By Signal"));
+      await waitFor(() => screen.getByText("Suggest weights"));
+      fireEvent.click(screen.getByText("Suggest weights"));
+      expect(
+        screen.getByText(/Suggested weight changes/)
+      ).toBeInTheDocument();
+      // Table shows both suggestions.
+      expect(screen.getAllByText("RSI Oversold").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Capitulation Volume").length).toBeGreaterThan(0);
+      // Unmapped signal warning present.
+      expect(
+        screen.getByText(/Unmapped signal labels/)
+      ).toBeInTheDocument();
+      // Close via the Close button.
+      fireEvent.click(screen.getByText("Close"));
+      await waitFor(() => {
+        expect(
+          screen.queryByText(/Suggested weight changes/)
+        ).toBeNull();
+      });
+    });
+
+    it("Suggest weights modal closes on backdrop click", async () => {
+      setupFetch();
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => screen.getByText("By Signal"));
+      fireEvent.click(screen.getByText("By Signal"));
+      await waitFor(() => screen.getByText("Suggest weights"));
+      fireEvent.click(screen.getByText("Suggest weights"));
+      const backdrop = screen
+        .getByText(/Suggested weight changes/)
+        .closest("div[class*='fixed inset-0']");
+      expect(backdrop).not.toBeNull();
+      fireEvent.click(backdrop!);
+      await waitFor(() => {
+        expect(
+          screen.queryByText(/Suggested weight changes/)
+        ).toBeNull();
+      });
+    });
+
+    it("Suggest weights modal shows empty state when no suggestions", async () => {
+      setupFetch({
+        attribution: {
+          runId: "r0",
+          attribution: FAKE_ATTRIBUTION.attribution,
+          suggestion: {
+            suggestions: [],
+            unmappedSignals: [],
+            untouchedKeys: [],
+          },
+        },
+      });
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => screen.getByText("By Signal"));
+      fireEvent.click(screen.getByText("By Signal"));
+      await waitFor(() => screen.getByText("Suggest weights"));
+      fireEvent.click(screen.getByText("Suggest weights"));
+      expect(
+        screen.getByText(/No signals had enough sample size/)
+      ).toBeInTheDocument();
+    });
+
+    it("Copy to clipboard writes the patch and toasts success", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+      setupFetch();
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => screen.getByText("By Signal"));
+      fireEvent.click(screen.getByText("By Signal"));
+      await waitFor(() => screen.getByText("Suggest weights"));
+      fireEvent.click(screen.getByText("Suggest weights"));
+      fireEvent.click(screen.getByText("Copy to clipboard"));
+      await waitFor(() => {
+        expect(writeText).toHaveBeenCalledTimes(1);
+        expect(toast.success).toHaveBeenCalledWith(
+          expect.stringMatching(/Copied to clipboard/)
+        );
+      });
+      const written = writeText.mock.calls[0][0] as string;
+      expect(written).toMatch(/rsiOversold: 0/);
+      expect(written).toMatch(/was 30/);
+    });
+
+    it("Copy to clipboard failure toasts an error", async () => {
+      const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+      Object.assign(navigator, { clipboard: { writeText } });
+      setupFetch();
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => screen.getByText("By Signal"));
+      fireEvent.click(screen.getByText("By Signal"));
+      await waitFor(() => screen.getByText("Suggest weights"));
+      fireEvent.click(screen.getByText("Suggest weights"));
+      fireEvent.click(screen.getByText("Copy to clipboard"));
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith("Copy failed");
+      });
+    });
+
+    it("Trades tab hides the No-trades banner when result has trades", async () => {
+      setupFetch();
+      render(<BacktestPage />);
+      fireEvent.click(screen.getByText("Run backtest"));
+      await waitFor(() => screen.getByText("By Signal"));
+      // Trades tab is default; sanity check we don't accidentally show the
+      // empty-state note when trades exist.
+      expect(screen.queryByText(/No trades generated/)).toBeNull();
+    });
+  });
 });
