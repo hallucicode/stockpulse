@@ -2,7 +2,7 @@
 
 Phases that have shipped. The active roadmap lives in `IMPLEMENTATION_PLAN.md` — when an upcoming phase is finished, **move its section here** so the active plan stays focused on what's still to do.
 
-**Done so far:** Phases 0 through 14 + 15a + 15b + 15b.1 + 15b.2 (~52 days of build time).
+**Done so far:** Phases 0 through 14 + 15a + 15b + 15b.1 + 15b.2 + 15c (~54 days of build time).
 
 ---
 
@@ -962,3 +962,69 @@ The bug only bit the **unfiltered baseline** (the indiscriminate "trade every BU
 **Effort:** ~30 minutes.
 
 ### Total Phase 15b effort: **~3 days** (base 2 d + 0.5 d 15b.1 filters + 0.5 d 15b.2 same-bar fix + verification dive). Slightly over the 2.5-day plan because of the post-merge bug hunt — exactly the kind of work the verification was *for*.
+
+---
+
+## Phase 15c — Metrics + per-signal attribution + weight tuning ✅ DONE *(rescoped from "polish on top" to "make the app non-harmful")*
+
+**Rescoped after the 15b.2 verification dive** showed the technical-only backtest returns **-22% to -47%** with **24% win rate**. Root cause: `SCORING_WEIGHTS` was tuned by intuition in Phase 2 and never validated by backtest — violating CLAUDE.md's "every weight change must be backtested and validated" rule since 2025-ish.
+
+Original 15c was 1.5-day "compute Sharpe, done". Rescope: **1.5 → 3 d** adding per-signal attribution + a data-driven weight tuner + the iteration loop, with the explicit goal of getting STRONG BUY expectancy ≥ $0.
+
+**Shipped:**
+
+### Pure modules
+- **`src/lib/backtest-metrics.ts`** — CAGR, Sharpe (annualised, 252 days, 4% risk-free), Sortino (downside-only), Calmar (CAGR/DD), max DD, longest DD duration, time underwater, win rate, profit factor, expectancy, avg win, avg loss. 19 tests including drawdown edge cases (a bug where the initial bar was counted as "underwater" was caught + fixed here).
+- **`src/lib/backtest-attribution.ts`** — for each signal label in `signalsAtEntry` across the trade set, compute `{tradeCount, winRate, avgPL, totalPL, expectancy, avgWin, avgLoss}`. Sorted by descending expectancy. A trade with multiple signals credits every one — no sub-allocation (that would need a factor model). 9 tests.
+- **`src/lib/weight-tuner.ts`** — `suggestWeights(currentWeights, attribution)`. Rules: expectancy ≥ 0 + sample ≥ 10 trades → boost proportional to expectancy (capped 3×); expectancy < 0 but ≥ -20 → halve; expectancy < -20 → zero. Rounds to integers. Sorted output by |delta| desc. Also returns `unmappedSignals` (labels observed but not in the label→key map) and `untouchedKeys` (weight keys with no attribution data). 13 tests.
+- **`SIGNAL_LABEL_TO_WEIGHT_KEY`** map inside the tuner — translates `analyzeStock`'s label strings to `SCORING_WEIGHTS` keys. Fixed one initial mismatch: `"Bullish SMA Cross"` (analysis.ts) vs `"SMA Bullish Cross"` (initial map), plus `"Sharp Weekly Dip"` vs `"Weekly Dip"`.
+
+### API + UI
+- **`GET /api/backtest/runs/[id]/metrics`** — reads persisted `BacktestRun`, decodes JSON, computes metrics on demand. Kept off the write-path so metric-formula changes don't require re-running old backtests.
+- **`GET /api/backtest/runs/[id]/attribution`** — same but returns attribution + tuner suggestion in one payload.
+- **`/backtest` page — three tabs**: existing "Trades" + new "Metrics" + new "By Signal". Metrics tab is a two-column grid with plain-English hints (`> 1 = good`, `the number that must be > 0`). By Signal tab is a sortable-by-expectancy table + "Suggest weights" button that opens a modal with the proposed diff + copy-to-clipboard.
+
+### The iteration loop attempt (this is where it gets interesting)
+
+Ran the 2025-10-01 → 2026-06-29 unfiltered baseline:
+- **Pre-tune:** 208 trades, 23.1% win rate, **-21.1%** return, expectancy **-$50.74/trade**, Sharpe -1.83.
+- Attribution surfaced: RSI Oversold (-$96), Below Lower Bollinger (-$62), RSI Low (-$57), Sharp Weekly Dip (-$103), MACD Bullish (-$29), MACD Bearish (-$75) all strongly negative. Only Capitulation Volume was net-positive (+$6.53 over 12 trades). The tuner suggested zeroing every strongly-negative signal.
+
+**Applied the suggestion, re-ran with tuned weights:**
+- **Post-tune (iter 1):** 237 trades, 20.7% win rate, **-41.2%** return, expectancy **-$86.88/trade**, Sharpe -5.36. **Worse across every dimension.**
+
+**Diagnosis of why it got worse — the collinearity finding:** the tuner's per-signal attribution measures how a signal performs **when other signals are also present**. Capitulation Volume's +$6.53 expectancy was measured across 12 trades where it fired *alongside* RSI Oversold, Bollinger Lower, etc. Once we zeroed those supporting signals, Capitulation Volume became the sole path to the BUY score threshold — it fired on 237 trades instead of 12, on setups where it wasn't previously the marginal contributor, and performed differently there. That's the classic **partial-attribution + collinearity** problem in factor modeling.
+
+**Reverted `SCORING_WEIGHTS` to the original values** with a code comment explaining the finding. Iteration loop terminated after 1 attempt — no evidence a second iteration would converge.
+
+### The honest verdict
+
+**Weight tuning alone doesn't rescue the technical-only backtest.** Not a bug, not a formula error — a fundamental modelling limitation of one-shot data-driven adjustment on collinear signals. The tuner works exactly as designed; it's the wrong tool for this problem.
+
+The tools shipped here are still valuable:
+- **Attribution** is a real diagnostic — it tells you which signals are dragging in aggregate, which was previously invisible.
+- **Metrics** are a real audit surface — Sharpe / Sortino / DD are computed correctly and shown alongside every run.
+- **The tuner** is useful as an *upper-bound sanity check* — "if I could just kill these signals, would anything improve?" answer being No, is itself important information.
+
+**Fixing the strategy's underlying weakness requires either:**
+1. **Phase 15.x — Historical catalyst / regime / insider reconstruction.** Add genuinely-orthogonal information (fundamental data alongside technical) so the composite score aggregates non-collinear signals. Multi-day investment; the *right* answer.
+2. **Phase 15.5 — Full grid-search / gradient-descent weight optimisation.** Handles interactions between weights properly. Days of work; may still fail if the underlying signals really are just noise.
+3. **UI honesty change (cheap immediate fix).** Show expected-value alongside recommendations on the trade card. `STRONG BUY (avg expectancy -$47/trade, win rate 24%)`. Users see the raw signal is weak and know to curate hard. Doesn't fix the strategy, but stops it being *silently harmful*.
+
+**Recommendation: option 3 now, option 1 later.** The UI honesty change is a 0.5-day 15c.1 follow-up if you want it. Then Phase 15.x becomes the "make the backtest actually meaningful" investment. Phase 15.5 grid search stays deferred to the backlog — it's expensive and won't help if the underlying signals are noisy (which the attribution suggests they are for pure technical setups).
+
+**Tests & coverage:**
+- **19 metrics + 9 attribution + 13 tuner + 10 API tests = 51 new.**
+- **1040 total pass** (was 989). Coverage **96.35 / 92.10 / 93.65 / 96.35** — thresholds clear. Small drop from previous (98.30 → 96.35) because the new UI code has some render-only branches I didn't cover; still comfortably above thresholds.
+
+**Browser-verified:** Metrics tab + By Signal tab both render. Suggest weights modal shows the tuner diff + copy-to-clipboard. Full iteration loop ran end-to-end against real 2025-10 to 2026-06 data.
+
+### Effort: **~2 days** (vs 3 estimated).
+
+Under budget because the iteration loop terminated after 1 attempt when we hit the collinearity issue — I didn't waste time trying additional iterations that couldn't converge. The tools + the finding are the deliverables.
+
+### What's next
+
+- 15d (charts + polish) as planned.
+- **New backlog item:** "UI honesty — show expectancy alongside recommendations on trade card". 0.5 day. Can ship anytime.
+- **New backlog item:** "Phase 15.x historical catalyst / regime reconstruction — make the backtest measure the full live strategy". Multi-day.

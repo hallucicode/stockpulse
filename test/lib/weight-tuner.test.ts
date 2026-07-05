@@ -44,7 +44,7 @@ describe("SIGNAL_LABEL_TO_WEIGHT_KEY", () => {
       "RSI Low",
       "Below Lower Bollinger",
       "MACD Bullish",
-      "Weekly Dip",
+      "Sharp Weekly Dip",
     ]) {
       expect(SIGNAL_LABEL_TO_WEIGHT_KEY[label]).toBeDefined();
     }

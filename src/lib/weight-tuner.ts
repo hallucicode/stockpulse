@@ -33,12 +33,12 @@ export const SIGNAL_LABEL_TO_WEIGHT_KEY: Readonly<Record<string, string>> = {
   "RSI Overbought": "rsiOverbought",
   "Below Lower Bollinger": "bollingerLower",
   "Above Upper Bollinger": "bollingerUpper",
-  "SMA Bullish Cross": "smaCrossBullish",
-  "SMA Bearish Cross": "smaCrossBearish",
+  "Bullish SMA Cross": "smaCrossBullish",
+  "Bearish SMA Cross": "smaCrossBearish",
   "MACD Bullish": "macdBullish",
   "MACD Bearish": "macdBearish",
-  "Weekly Dip": "weeklyDip",
-  "Weekly Rally": "weeklyRally",
+  "Sharp Weekly Dip": "weeklyDip",
+  "Sharp Weekly Rally": "weeklyRally",
   "Capitulation Volume": "capitulationVolume",
 };
 
