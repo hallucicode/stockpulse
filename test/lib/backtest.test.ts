@@ -692,4 +692,128 @@ describe("runBacktest", () => {
       spy.mockRestore();
     });
   });
+
+  describe("dead-thesis entry guard (fill above target / below stop)", () => {
+    // Returns a STRONG BUY mock that fires exactly once when
+    // history.length === signalHistoryLen. The queued entry executes on
+    // the NEXT bar, which is barsBySymbol[signalHistoryLen] (0-indexed).
+    const buyOnce = (
+      signalHistoryLen: number,
+      risk: { entry: number; stop: number; target: number }
+    ) => {
+      let signaled = false;
+      return vi
+        .spyOn(analysisModule, "analyzeStock")
+        .mockImplementation((symbol, history) => {
+          const shouldSignal =
+            !signaled && history.length === signalHistoryLen;
+          if (shouldSignal) signaled = true;
+          return {
+            symbol,
+            price: history[history.length - 1].close,
+            rsi: 25,
+            sma20: 100,
+            sma50: 100,
+            bollingerUpper: 110,
+            bollingerLower: 90,
+            bollingerMid: 100,
+            macdLine: 1,
+            macdSignal: 0,
+            macdHistogram: 1,
+            dayChange: -2,
+            weekChange: -5,
+            monthChange: -10,
+            avgDailyVolatility: 1,
+            compositeScore: shouldSignal ? 80 : 0,
+            recommendation: shouldSignal ? "STRONG BUY" : "HOLD",
+            signals: [],
+            risk: shouldSignal
+              ? {
+                  atr: 2,
+                  entry: risk.entry,
+                  stop: risk.stop,
+                  stopMethod: "atr",
+                  target: risk.target,
+                  riskReward: 3,
+                }
+              : undefined,
+          };
+        });
+    };
+
+    it("skips entry when D+1 fill gaps ABOVE the analysis target — no doomed 'target' trade booked", async () => {
+      // Signal at history.length === 60 → analysis sees bars[0..59],
+      // entry fills on bars[60]. Force bars[60] to gap way up so the
+      // market-buy fill (~bar.high × 1.0005) sits above the target.
+      // Pre-fix: this booked a guaranteed-loser trade with
+      // exitReason='target' the moment bar 61's high touched the target.
+      // Post-fix: no trade at all.
+      const spy = buyOnce(60, { entry: 100, stop: 95, target: 110 });
+      const series = rampSeries(100, 100, 0);
+      series[60] = {
+        ...series[60],
+        open: 200,
+        high: 250,
+        low: 199,
+        close: 240,
+      };
+      const result = await runBacktest(
+        {
+          symbols: ["AAA"],
+          startDate: "2026-01-05",
+          endDate: "2026-04-15",
+          startingCapital: 50_000,
+        },
+        { AAA: series }
+      );
+      expect(result.trades.length).toBe(0);
+      spy.mockRestore();
+    });
+
+    it("skips entry when D+1 fill gaps BELOW the analysis stop — no stopped-out-at-open trade booked", async () => {
+      // Same setup but bar 60 gaps DOWN. Fill = high × (1+spread/2) is
+      // still ≤ stop (95), so we'd enter with the position already
+      // through its own stop. Skip.
+      const spy = buyOnce(60, { entry: 100, stop: 95, target: 110 });
+      const series = rampSeries(100, 100, 0);
+      series[60] = {
+        ...series[60],
+        open: 90,
+        high: 92,
+        low: 85,
+        close: 88,
+      };
+      const result = await runBacktest(
+        {
+          symbols: ["AAA"],
+          startDate: "2026-01-05",
+          endDate: "2026-04-15",
+          startingCapital: 50_000,
+        },
+        { AAA: series }
+      );
+      expect(result.trades.length).toBe(0);
+      spy.mockRestore();
+    });
+
+    it("still enters when D+1 fill lands cleanly between stop and target", async () => {
+      // No gap — flat series. bar.high ≈ 100.5 → fill ≈ 100.55.
+      // Between stop (95) and target (110). Entry proceeds as normal.
+      const spy = buyOnce(60, { entry: 100, stop: 95, target: 110 });
+      const series = rampSeries(100, 100, 0);
+      const result = await runBacktest(
+        {
+          symbols: ["AAA"],
+          startDate: "2026-01-05",
+          endDate: "2026-04-15",
+          startingCapital: 50_000,
+        },
+        { AAA: series }
+      );
+      expect(result.trades.length).toBeGreaterThan(0);
+      expect(result.trades[0].entryPrice).toBeGreaterThan(95);
+      expect(result.trades[0].entryPrice).toBeLessThan(110);
+      spy.mockRestore();
+    });
+  });
 });
