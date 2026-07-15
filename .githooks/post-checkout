@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Runs after `git checkout` / `git switch` / `git clone`.
+# Args (per git docs): $1 = prev HEAD, $2 = new HEAD, $3 = 1 on branch switch, 0 on file checkout.
+#
+# Why: switching branches under a live Next.js dev server leaves .next/
+# with a build manifest pinned to chunks from the other branch. The
+# server then serves 404s for `_next/static/...` bundles and for whole
+# routes whose entry points changed. Symptoms: unstyled pages, "/"
+# returns 404 while "/admin" works, etc. The only reliable recovery is
+# rm -rf .next + restart the dev server.
+#
+# This hook automates the rm -rf. The dev-server restart is still on the
+# developer (we don't want to kill user processes silently). We print a
+# hint if a dev server is likely running.
+
+set -e
+
+# Only act on branch/commit switches, not file-level `git checkout -- <path>`.
+if [ "$3" != "1" ]; then
+  exit 0
+fi
+
+# Same commit → nothing to do (e.g. `git checkout <current-branch>`).
+if [ "$1" = "$2" ]; then
+  exit 0
+fi
+
+if [ -d .next ]; then
+  rm -rf .next
+  echo "post-checkout: cleared .next (branch/commit changed)"
+  # Best-effort hint. lsof isn't universal; suppress errors.
+  if command -v lsof >/dev/null 2>&1 && lsof -iTCP:3000 -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "post-checkout: dev server appears to be running on :3000 — restart it to pick up the fresh build."
+  fi
+fi
