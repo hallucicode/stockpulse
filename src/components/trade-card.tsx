@@ -30,6 +30,7 @@ import { computePositionSize } from "@/lib/position-sizing";
 import { buildWhyCheap } from "@/lib/trade-rationale";
 import { regimeFitsSignal } from "@/lib/regime-compatibility";
 import { OPTIONS_CONFIG, RISK_CONFIG } from "@/lib/config";
+import { scoreToTier, type TierStats } from "@/lib/tier-expectancy";
 import { toast } from "sonner";
 import { log } from "@/lib/logger";
 import type {
@@ -208,10 +209,52 @@ const SIGNAL_SYMBOL: Record<TechnicalSignal["type"], string> = {
   neutral: "·",
 };
 
+/**
+ * Observed evidence from the latest backtest for this recommendation
+ * tier. Shown as a small inline `-$47/trade · 24% win · n=53`
+ * subtitle. Colour follows the sign of expectancy so a losing tier
+ * reads as red at a glance — the whole point is not to hide it.
+ */
+export function TierEvidence({ stats }: { stats: TierStats }) {
+  const expectancy = stats.expectancy;
+  const winRatePct = Number.isFinite(stats.winRate)
+    ? Math.round(stats.winRate * 100)
+    : 0;
+  const color =
+    expectancy > 0
+      ? "text-emerald-400"
+      : expectancy < 0
+        ? "text-rose-400"
+        : "text-slate-400";
+  const expectancyStr =
+    expectancy >= 0
+      ? `+$${Math.round(expectancy)}`
+      : `-$${Math.round(Math.abs(expectancy))}`;
+  return (
+    <div
+      className={`text-[10px] font-mono ${color}`}
+      title={`Observed per-trade average across ${stats.tradeCount} backtest trades in this recommendation tier. Not a forecast — historical evidence only.`}
+      aria-label={`historical tier evidence: ${expectancyStr} per trade, ${winRatePct}% win rate, ${stats.tradeCount} trades`}
+    >
+      {expectancyStr}/trade · {winRatePct}% win · n={stats.tradeCount}
+    </div>
+  );
+}
+
 export function TradeCard({ stock, portfolioValueUsd }: TradeCardProps) {
-  const { setView, setSelectedSymbol, portfolio } = useStore();
+  const { setView, setSelectedSymbol, portfolio, tierExpectancy } = useStore();
   const a = stock.analysis;
   const owned = portfolio.some((p) => p.symbol === stock.symbol);
+
+  // Observed per-tier stats from the latest backtest, if we have any. Only
+  // shown for tiers where the backtest actually generated trades — a HOLD
+  // or an untraded SELL tier gets nothing, since we have no evidence to
+  // display for those.
+  const tierStats: TierStats | null = tierExpectancy
+    ? tierExpectancy[scoreToTier(a.compositeScore ?? 0)]
+    : null;
+  const showTierEvidence =
+    tierStats !== null && tierStats.tradeCount > 0;
 
   const why = buildWhyCheap(a);
   const fit = regimeFitsSignal(a.recommendation, a.regime?.regime);
@@ -352,12 +395,17 @@ export function TradeCard({ stock, portfolioValueUsd }: TradeCardProps) {
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <RecommendationBadge
-            recommendation={a.recommendation}
-            score={a.compositeScore ?? 0}
-          />
-          <ScoreGauge score={a.compositeScore ?? 0} />
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex items-center gap-2">
+            <RecommendationBadge
+              recommendation={a.recommendation}
+              score={a.compositeScore ?? 0}
+            />
+            <ScoreGauge score={a.compositeScore ?? 0} />
+          </div>
+          {showTierEvidence && tierStats && (
+            <TierEvidence stats={tierStats} />
+          )}
         </div>
       </div>
 

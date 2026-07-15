@@ -20,6 +20,7 @@
 //     collapse and rows stay aligned.
 
 import { useStore, type ScannerStock } from "@/hooks/use-store";
+import { scoreToTier } from "@/lib/tier-expectancy";
 
 interface Props {
   stocks: ScannerStock[];
@@ -58,7 +59,7 @@ function formatSignedScore(score: number): string {
 }
 
 export function ScannerTable({ stocks }: Props) {
-  const { setView, setSelectedSymbol, portfolio } = useStore();
+  const { setView, setSelectedSymbol, portfolio, tierExpectancy } = useStore();
   const ownedSet = new Set(portfolio.map((p) => p.symbol));
 
   if (stocks.length === 0) {
@@ -115,7 +116,39 @@ export function ScannerTable({ stocks }: Props) {
                 </td>
                 <td className="px-2 py-1.5 text-slate-400">{stock.sector}</td>
                 <td className={`px-2 py-1.5 ${recColor(a.recommendation)}`}>
-                  {a.recommendation}
+                  <div>{a.recommendation}</div>
+                  {(() => {
+                    // Tier evidence from the latest backtest. Rendered as
+                    // a small second line inside the Rec cell so table
+                    // width doesn't change and the honest cost of the
+                    // recommendation stays visible next to the label.
+                    if (!tierExpectancy) return null;
+                    const stats = tierExpectancy[scoreToTier(score)];
+                    if (!stats || stats.tradeCount === 0) return null;
+                    const exp = stats.expectancy;
+                    const wr = Number.isFinite(stats.winRate)
+                      ? Math.round(stats.winRate * 100)
+                      : 0;
+                    const expStr =
+                      exp >= 0
+                        ? `+$${Math.round(exp)}`
+                        : `-$${Math.round(Math.abs(exp))}`;
+                    const tone =
+                      exp > 0
+                        ? "text-emerald-400"
+                        : exp < 0
+                          ? "text-rose-400"
+                          : "text-slate-400";
+                    return (
+                      <div
+                        className={`text-[9px] font-mono ${tone}`}
+                        title={`Observed per-trade average across ${stats.tradeCount} backtest trades in this tier`}
+                        aria-label={`historical tier evidence: ${expStr} per trade, ${wr}% win rate, ${stats.tradeCount} trades`}
+                      >
+                        {expStr} · {wr}% · n={stats.tradeCount}
+                      </div>
+                    );
+                  })()}
                 </td>
                 <td
                   className="px-2 py-1.5 text-right font-mono font-bold"

@@ -11,6 +11,7 @@ export function useDataFetcher() {
     setScannerLoading,
     setPortfolio,
     setPortfolioLoading,
+    setTierExpectancy,
   } = useStore();
 
   const fetchScanner = useCallback(async () => {
@@ -31,6 +32,26 @@ export function useDataFetcher() {
     }
   }, [setScannerData, setScannerLoading]);
 
+  // Fetches the observed per-tier expectancy from the most-recent
+  // stored backtest. 404 (no runs yet) is not a failure — we just leave
+  // the store's tierExpectancy at null so the trade card doesn't render
+  // an evidence line it can't back with data.
+  const fetchTierExpectancy = useCallback(async () => {
+    try {
+      const res = await fetch("/api/backtest/tier-expectancy");
+      if (res.status === 404) {
+        setTierExpectancy(null, null);
+        return;
+      }
+      if (!res.ok) throw new Error(`tier-expectancy fetch failed: ${res.status}`);
+      const json = await res.json();
+      setTierExpectancy(json.tiers ?? null, json.sourceRunId ?? null);
+    } catch (err) {
+      log.warn("hooks.use-data", "tier-expectancy.fetch.failure", { error: err });
+      setTierExpectancy(null, null);
+    }
+  }, [setTierExpectancy]);
+
   const fetchPortfolio = useCallback(async () => {
     try {
       const res = await fetch("/api/portfolio");
@@ -47,7 +68,10 @@ export function useDataFetcher() {
   useEffect(() => {
     fetchScanner();
     fetchPortfolio();
-  }, [fetchScanner, fetchPortfolio]);
+    // Tier expectancy is fetched once. It only changes when the user
+    // runs a new backtest on /backtest — polling here would be noise.
+    fetchTierExpectancy();
+  }, [fetchScanner, fetchPortfolio, fetchTierExpectancy]);
 
   // Poll every 30s for scanner (reads from cache), 30s for portfolio
   useEffect(() => {
