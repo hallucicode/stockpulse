@@ -331,6 +331,20 @@ export async function runBacktest(
           bar: toBacktestBar(bar),
           spreadPct,
         });
+        // Dead-thesis guard. The stop and target were computed from D's
+        // close (analysis time), but the fill happens on D+1's bar and
+        // uses bar.high + spread (worst-case market-buy). If D+1 gaps
+        // or intraday-rips such that fill ≥ target or fill ≤ stop, the
+        // setup is invalidated before we even open the position:
+        //   - fill ≥ target → any bar with high ≥ target trivially
+        //     exits at "target" for a guaranteed loss (target − spread
+        //     < fill), and worse, that loss is mislabelled as a
+        //     successful target hit. Contaminates win rate + expectancy.
+        //   - fill ≤ stop → we're already stopped out before day 1.
+        // Skip the entry rather than book a trade that was doomed at
+        // the open. Live trading would not have taken this fill either.
+        if (fillPrice >= entry.targetPrice) continue;
+        if (fillPrice <= entry.stopPrice) continue;
         const size = computePositionSize({
           portfolioValueUsd: cash,
           entry: fillPrice,
