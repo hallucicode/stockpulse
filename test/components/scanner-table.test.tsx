@@ -109,10 +109,13 @@ describe("ScannerTable", () => {
         ]}
       />
     );
-    const buy = screen.getByText("STRONG BUY");
-    const sell = screen.getByText("STRONG SELL");
-    expect(buy.className).toMatch(/emerald/);
-    expect(sell.className).toMatch(/rose/);
+    // The Rec cell wraps the label in a <div> so the tier-evidence line
+    // can render as a second row inside the same cell. The colour class
+    // lives on the enclosing <td>.
+    const buyTd = screen.getByText("STRONG BUY").closest("td");
+    const sellTd = screen.getByText("STRONG SELL").closest("td");
+    expect(buyTd?.className).toMatch(/emerald/);
+    expect(sellTd?.className).toMatch(/rose/);
   });
 
   it("formats day-change green when positive, rose when negative", () => {
@@ -252,5 +255,75 @@ describe("ScannerTable", () => {
       />
     );
     expect(screen.getByText("★★★")).toBeInTheDocument();
+  });
+
+  describe("tier evidence in Rec cell", () => {
+    const zeroStats = {
+      tradeCount: 0,
+      winRate: NaN,
+      expectancy: 0,
+      avgWin: 0,
+      avgLoss: 0,
+      totalPL: 0,
+    };
+
+    it("renders the second line with evidence when the tier has trades", () => {
+      useStore.setState({
+        view: "scanner",
+        selectedSymbol: null,
+        portfolio: [],
+        tierExpectancy: {
+          // Score 42 → STRONG_BUY tier. Provide losing evidence there.
+          STRONG_BUY: {
+            tradeCount: 53,
+            winRate: 0.24,
+            expectancy: -47,
+            avgWin: 100,
+            avgLoss: -85,
+            totalPL: -2500,
+          },
+          BUY: zeroStats,
+          HOLD: zeroStats,
+          SELL: zeroStats,
+          STRONG_SELL: zeroStats,
+        },
+        tierExpectancySourceRunId: "run-1",
+      });
+      render(<ScannerTable stocks={[makeStock("AAA")]} />);
+      expect(screen.getByText(/-\$47 · 24% · n=53/)).toBeInTheDocument();
+      expect(
+        screen.getByLabelText(/historical tier evidence/i)
+      ).toBeInTheDocument();
+    });
+
+    it("stays silent when tierExpectancy is null (no backtest yet)", () => {
+      useStore.setState({
+        view: "scanner",
+        selectedSymbol: null,
+        portfolio: [],
+        tierExpectancy: null,
+        tierExpectancySourceRunId: null,
+      });
+      render(<ScannerTable stocks={[makeStock("AAA")]} />);
+      expect(screen.queryByLabelText(/historical tier evidence/i)).toBeNull();
+    });
+
+    it("stays silent for a tier with zero trades", () => {
+      useStore.setState({
+        view: "scanner",
+        selectedSymbol: null,
+        portfolio: [],
+        tierExpectancy: {
+          STRONG_BUY: zeroStats,
+          BUY: zeroStats,
+          HOLD: zeroStats,
+          SELL: zeroStats,
+          STRONG_SELL: zeroStats,
+        },
+        tierExpectancySourceRunId: "run-2",
+      });
+      render(<ScannerTable stocks={[makeStock("AAA")]} />);
+      expect(screen.queryByLabelText(/historical tier evidence/i)).toBeNull();
+    });
   });
 });

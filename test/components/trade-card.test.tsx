@@ -567,4 +567,110 @@ describe("TradeCard", () => {
     render(<TradeCard stock={stock} portfolioValueUsd={50_000} />);
     expect(screen.queryByText(/^Diagnosis$/)).toBeNull();
   });
+
+  describe("tier evidence from latest backtest", () => {
+    const zeroStats = {
+      tradeCount: 0,
+      winRate: NaN,
+      expectancy: 0,
+      avgWin: 0,
+      avgLoss: 0,
+      totalPL: 0,
+    };
+
+    it("renders '-$47/trade · 24% win · n=53' when the STRONG BUY tier has losing evidence", () => {
+      useStore.setState({
+        view: "scanner",
+        selectedSymbol: null,
+        portfolio: [],
+        tierExpectancy: {
+          STRONG_BUY: {
+            tradeCount: 53,
+            winRate: 0.24,
+            expectancy: -47,
+            avgWin: 100,
+            avgLoss: -85,
+            totalPL: -2500,
+          },
+          BUY: zeroStats,
+          HOLD: zeroStats,
+          SELL: zeroStats,
+          STRONG_SELL: zeroStats,
+        },
+        tierExpectancySourceRunId: "run-1",
+      });
+      const stock = makeStock({ analysis: FULL_ANALYSIS });
+      render(<TradeCard stock={stock} portfolioValueUsd={50_000} />);
+      // Renders as one node with the whole tier-evidence line.
+      expect(
+        screen.getByText(/-\$47\/trade · 24% win · n=53/)
+      ).toBeInTheDocument();
+      // Aria label spells it out for screen readers so the harm isn't
+      // hidden from assistive tech.
+      expect(
+        screen.getByLabelText(/historical tier evidence/i)
+      ).toBeInTheDocument();
+    });
+
+    it("uses positive prefix + emerald tone when the tier has positive expectancy", () => {
+      useStore.setState({
+        view: "scanner",
+        selectedSymbol: null,
+        portfolio: [],
+        tierExpectancy: {
+          STRONG_BUY: {
+            tradeCount: 20,
+            winRate: 0.55,
+            expectancy: 30,
+            avgWin: 100,
+            avgLoss: -50,
+            totalPL: 600,
+          },
+          BUY: zeroStats,
+          HOLD: zeroStats,
+          SELL: zeroStats,
+          STRONG_SELL: zeroStats,
+        },
+        tierExpectancySourceRunId: "run-2",
+      });
+      const stock = makeStock({ analysis: FULL_ANALYSIS });
+      render(<TradeCard stock={stock} portfolioValueUsd={50_000} />);
+      const el = screen.getByText(/\+\$30\/trade · 55% win · n=20/);
+      expect(el).toBeInTheDocument();
+      expect(el.className).toMatch(/emerald/);
+    });
+
+    it("hides the evidence line when tierExpectancy is null (no backtest yet)", () => {
+      useStore.setState({
+        view: "scanner",
+        selectedSymbol: null,
+        portfolio: [],
+        tierExpectancy: null,
+        tierExpectancySourceRunId: null,
+      });
+      const stock = makeStock({ analysis: FULL_ANALYSIS });
+      render(<TradeCard stock={stock} portfolioValueUsd={50_000} />);
+      expect(screen.queryByLabelText(/historical tier evidence/i)).toBeNull();
+    });
+
+    it("hides the evidence line when the tier has zero trades (nothing to say)", () => {
+      useStore.setState({
+        view: "scanner",
+        selectedSymbol: null,
+        portfolio: [],
+        // STRONG_BUY tier has zero trades — trade card should stay silent.
+        tierExpectancy: {
+          STRONG_BUY: zeroStats,
+          BUY: zeroStats,
+          HOLD: zeroStats,
+          SELL: zeroStats,
+          STRONG_SELL: zeroStats,
+        },
+        tierExpectancySourceRunId: "run-3",
+      });
+      const stock = makeStock({ analysis: FULL_ANALYSIS });
+      render(<TradeCard stock={stock} portfolioValueUsd={50_000} />);
+      expect(screen.queryByLabelText(/historical tier evidence/i)).toBeNull();
+    });
+  });
 });
