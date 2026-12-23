@@ -89,6 +89,8 @@ describe("refreshNewsForWatchlist", () => {
     expect(r.rateLimited).toBe(0);
     expect(r.errored).toBe(0);
     expect(dbMock.newsItem.upsert).toHaveBeenCalledTimes(2);
+    // History is needed for backtests; a refresh must never erase it.
+    expect(dbMock.newsItem.deleteMany).not.toHaveBeenCalled();
   });
 
   it("classifies 429 as rate_limited and other failures as errored", async () => {

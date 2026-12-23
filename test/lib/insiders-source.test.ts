@@ -75,6 +75,8 @@ describe("refreshAllInsiders", () => {
     const r = await mod.refreshAllInsiders();
     expect(r.succeeded).toBe(2);
     expect(dbMock.insiderTransaction.upsert).toHaveBeenCalledTimes(2);
+    // History is needed for backtests; a refresh must never erase it.
+    expect(dbMock.insiderTransaction.deleteMany).not.toHaveBeenCalled();
   });
 
   it("classifies 429 as rate_limited", async () => {

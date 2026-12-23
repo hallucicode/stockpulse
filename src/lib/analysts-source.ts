@@ -104,13 +104,9 @@ async function persistAnalysts(
       });
     }
   }
-  // Trim rows older than the lookback window.
-  const cutoff = new Date(
-    Date.now() - ANALYSTS_CONFIG.lookbackDays * 86_400_000
-  );
-  await db.analystAction.deleteMany({
-    where: { symbol, publishedAt: { lt: cutoff } },
-  });
+  // Rows are never deleted: Yahoo returns each stock's full rating
+  // history, which is needed to test analyst signals in a backtest.
+  // Readers apply their own date window.
 }
 
 export async function refreshAllAnalysts(): Promise<{

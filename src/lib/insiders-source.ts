@@ -111,13 +111,8 @@ async function persistInsiders(
       log.warn("insiders", "upsert.failure", { symbol, name: r.name, error: err });
     }
   }
-  // Trim rows older than the lookback window — keeps the table small.
-  const cutoff = new Date(
-    Date.now() - INSIDERS_CONFIG.lookbackDays * 86_400_000
-  );
-  await db.insiderTransaction.deleteMany({
-    where: { symbol, transactionDate: { lt: cutoff } },
-  });
+  // Rows are never deleted: they are needed to test insider signals in a
+  // backtest. Readers apply their own date window.
 }
 
 export async function refreshAllInsiders(): Promise<{

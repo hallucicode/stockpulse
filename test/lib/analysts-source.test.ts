@@ -69,6 +69,8 @@ describe("refreshAllAnalysts", () => {
     expect(r.succeeded).toBe(2);
     expect(yfMock.quoteSummary).toHaveBeenCalledTimes(2);
     expect(dbMock.analystAction.upsert).toHaveBeenCalledTimes(2);
+    // History is needed for backtests; a refresh must never erase it.
+    expect(dbMock.analystAction.deleteMany).not.toHaveBeenCalled();
   });
 
   it("treats yahoo errors as errored (no rate-limit / forbidden special cases)", async () => {

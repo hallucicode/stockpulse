@@ -313,7 +313,7 @@ model SectorSnapshot {
 /// distinct insiders buy on the open market within 14 days, that's the
 /// strongest single-name signal in finance.
 ///
-/// Refreshed daily; we keep the last 90 days per symbol to bound table size.
+/// Refreshed daily and never pruned: backtests need the full history.
 model InsiderTransaction {
   id              String   @id @default(cuid())
   symbol          String
@@ -459,8 +459,8 @@ model FundamentalsSnapshot {
 /// Per-symbol news items from Finnhub. Used by `diagnosis.ts` to classify
 /// *why* a stock dropped (sector selloff, earnings miss, lawsuit, etc.).
 ///
-/// Refreshed daily by the news-source cron (analogous to earnings). We keep
-/// only the last ~30 days per symbol to bound table growth.
+/// Refreshed daily by the news-source cron (analogous to earnings) and never
+/// pruned: Finnhub only serves the last year, and backtests need the history.
 model NewsItem {
   id          String   @id @default(cuid())
   symbol      String

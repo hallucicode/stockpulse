@@ -124,14 +124,9 @@ async function persistNews(
     }
   }
 
-  // Trim older rows so the table stays small.
-  const cutoff = new Date(
-    Date.now() - NEWS_CONFIG.lookbackDays * 86_400_000
-  );
-  await db.newsItem.deleteMany({
-    where: { symbol, publishedAt: { lt: cutoff } },
-  });
-
+  // Rows are never deleted. Headlines as they stood on a past day are the
+  // only way to test news signals in a backtest, and Finnhub serves just
+  // the last year. Readers apply their own date window.
   return upserted;
 }
 
