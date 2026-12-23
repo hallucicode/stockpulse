@@ -872,4 +872,58 @@ describe("runBacktest", () => {
       expect(b).toEqual(a);
     });
   });
+
+  describe("momentum strategy and benchmark", () => {
+    /** Daily bars growing `dailyPct` percent a day, tight range. */
+    const growth = (count: number, dailyPct: number): HistoricalBar[] =>
+      rampSeries(count, 100, 0).map((b, i) => {
+        const close = 100 * (1 + dailyPct / 100) ** i;
+        return { ...b, open: close, high: close * 1.01, low: close * 0.99, close };
+      });
+    const all = { startDate: "2026-01-01", endDate: "2028-12-31" };
+    const run = (barsBySymbol: Record<string, HistoricalBar[]>) =>
+      runBacktest(
+        {
+          symbols: ["AAA"],
+          ...all,
+          startingCapital: 50_000,
+          strategy: "momentum",
+        },
+        barsBySymbol
+      );
+
+    it("buys a rising stock and sells it after 20 trading days", async () => {
+      const bars = growth(300, 0.2);
+      const { trades } = await run({ AAA: bars, SPY: growth(300, 0.05) });
+      const [first] = trades;
+      expect(first.exitReason).toBe("time_exit");
+      const day = (d: string) => bars.findIndex((b) => b.date.startsWith(d));
+      expect(day(first.exitDate) - day(first.entryDate)).toBe(20);
+      expect(first.pl).toBeGreaterThan(0);
+    });
+
+    it("stays in cash while the market is below its long-term average", async () => {
+      const { trades } = await run({
+        AAA: growth(300, 0.2),
+        SPY: growth(300, -0.05),
+      });
+      expect(trades).toEqual([]);
+    });
+
+    it("fails with a clear message when SPY history is missing", async () => {
+      await expect(run({ AAA: growth(300, 0.2) })).rejects.toThrow(
+        /needs SPY price history/
+      );
+    });
+
+    it("reports the benchmark's return over the window, or null without data", async () => {
+      const params = { symbols: ["AAA"], ...all, startingCapital: 50_000 };
+      const AAA = growth(60, 0);
+      const SPY = growth(60, 0).map((b, i) => ({ ...b, close: 100 + i }));
+      const withSpy = await runBacktest(params, { AAA, SPY });
+      expect(withSpy.summary.benchmarkReturnPct).toBeCloseTo(59, 6);
+      const without = await runBacktest(params, { AAA });
+      expect(without.summary.benchmarkReturnPct).toBeNull();
+    });
+  });
 });

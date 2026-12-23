@@ -13,6 +13,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { log } from "@/lib/logger";
+import type { StrategyId } from "@/lib/backtest-strategies";
 
 interface BacktestMetrics {
   totalReturn: number;
@@ -75,6 +76,8 @@ interface BacktestSummary {
   totalReturn: number;
   totalReturnPct: number;
   cashRemaining: number;
+  /** Absent on runs stored before the benchmark existed. */
+  benchmarkReturnPct?: number | null;
 }
 
 interface BacktestTrade {
@@ -84,7 +87,7 @@ interface BacktestTrade {
   exitDate: string;
   exitPrice: number;
   shares: number;
-  exitReason: "stop" | "target" | "end_of_window";
+  exitReason: "stop" | "target" | "time_exit" | "end_of_window";
   pl: number;
   plPct: number;
   signalsAtEntry: string[];
@@ -141,12 +144,27 @@ function defaultEnd(): string {
 
 const TRADE_PAGE_SIZE = 25;
 
+const STRATEGY_OPTIONS: { id: StrategyId; label: string; hint: string }[] = [
+  {
+    id: "signals",
+    label: "Scanner signals (STRONG BUY / BUY)",
+    hint: "Buys what the scanner recommends: mostly stocks that just dropped.",
+  },
+  {
+    id: "momentum",
+    label: "12-month momentum",
+    hint: "Buys the past year's strongest stocks while the market is rising and sells after about a month. The scanner does not use this.",
+  },
+];
+
 export default function BacktestPage() {
   const [startDate, setStartDate] = useState(defaultStart());
   const [endDate, setEndDate] = useState(defaultEnd());
   const [startingCapital, setStartingCapital] = useState(50_000);
   // Filter knobs — defaults applied if checkbox is on. Off = no filter
   // at that dimension (the original Phase 15b indiscriminate baseline).
+  const [strategy, setStrategy] = useState<StrategyId>("signals");
+  const usesSignals = strategy === "signals";
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [filterScoreOn, setFilterScoreOn] = useState(true);
   const [minScore, setMinScore] = useState(40);
@@ -211,9 +229,9 @@ export default function BacktestPage() {
     });
     try {
       const filters: Record<string, number> = {};
-      if (filterScoreOn) filters.minScore = minScore;
+      if (usesSignals && filterScoreOn) filters.minScore = minScore;
       if (filterAdvOn) filters.minAvgDollarVolume = minAvgDollarVolume;
-      if (filterRrOn) filters.minRiskReward = minRiskReward;
+      if (usesSignals && filterRrOn) filters.minRiskReward = minRiskReward;
       const res = await fetch("/api/backtest/run", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -221,6 +239,7 @@ export default function BacktestPage() {
           startDate,
           endDate,
           startingCapital,
+          strategy,
           filters: Object.keys(filters).length > 0 ? filters : undefined,
         }),
       });
@@ -307,8 +326,8 @@ export default function BacktestPage() {
         <h1 className="text-xl font-extrabold">Backtest</h1>
         <div className="text-[11px] text-slate-500 mt-0.5">
           Walk-forward simulation over the cached HistoricalBar series.
-          Technical-only signals (no catalysts / regime / options yet —
-          Phase 15.x).
+          Prices only: news, earnings and insider signals are not
+          simulated.
         </div>
       </div>
 
@@ -318,7 +337,9 @@ export default function BacktestPage() {
       <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-3 mb-4 text-[11px] text-amber-200">
         <span className="font-bold">⚠ Survivorship bias:</span> Yahoo only
         serves currently-listed tickers, so this backtest can&apos;t see
-        delisted names. Returns are biased upward. Real fix lives in the
+        delisted names. The watchlist was also picked recently, so past
+        winners are over-represented. Returns are biased upward, most of all
+        for momentum. Real fix lives in the
         Phase 15 follow-up backlog (paid Norgate-style data).
       </div>
 
@@ -359,6 +380,25 @@ export default function BacktestPage() {
           </label>
         </div>
 
+        <label className="flex flex-col gap-1 text-[10px] text-slate-500 uppercase tracking-wider mb-3">
+          Strategy
+          <select
+            value={strategy}
+            onChange={(e) => setStrategy(e.target.value as StrategyId)}
+            disabled={running}
+            className="px-2 py-1.5 rounded-md bg-white/[0.03] border border-white/[0.06] text-[12px] text-slate-200 outline-none focus:border-cyan-500/30 disabled:opacity-50"
+          >
+            {STRATEGY_OPTIONS.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <span className="normal-case tracking-normal text-slate-500">
+            {STRATEGY_OPTIONS.find((o) => o.id === strategy)?.hint}
+          </span>
+        </label>
+
         {/* Filter section — collapsible. Defaults to open + all three
             filters enabled because the unfiltered baseline measured
             the indiscriminate "trade every BUY signal" strategy which
@@ -373,6 +413,7 @@ export default function BacktestPage() {
         </button>
         {filtersOpen && (
           <div className="rounded-md bg-white/[0.02] p-3 mb-3 flex flex-col gap-2.5">
+            {usesSignals && (
             <label className="flex items-center gap-2 text-[11px]">
               <input
                 type="checkbox"
@@ -397,6 +438,7 @@ export default function BacktestPage() {
                 40 = STRONG BUY only · 15 = BUY threshold · 0 = all
               </span>
             </label>
+            )}
             <label className="flex items-center gap-2 text-[11px]">
               <input
                 type="checkbox"
@@ -422,6 +464,7 @@ export default function BacktestPage() {
                 $20M = drops illiquid junk · $50M = liquid large caps
               </span>
             </label>
+            {usesSignals && (
             <label className="flex items-center gap-2 text-[11px]">
               <input
                 type="checkbox"
@@ -443,6 +486,7 @@ export default function BacktestPage() {
                 Skip setups where reward-to-risk &lt; this
               </span>
             </label>
+            )}
           </div>
         )}
 
@@ -527,6 +571,12 @@ export default function BacktestPage() {
                 {result.summary.totalReturnPct >= 0 ? "+" : ""}
                 {result.summary.totalReturnPct.toFixed(2)}%
               </div>
+              {typeof result.summary.benchmarkReturnPct === "number" && (
+                <div className="text-[10px] text-slate-400">
+                  S&P 500: {result.summary.benchmarkReturnPct >= 0 ? "+" : ""}
+                  {result.summary.benchmarkReturnPct.toFixed(2)}%
+                </div>
+              )}
             </div>
             <div className="bg-white/[0.02] rounded p-2">
               <div className="text-[9px] text-slate-500 uppercase tracking-wider">
