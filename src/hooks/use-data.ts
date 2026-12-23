@@ -34,7 +34,7 @@ export function useDataFetcher() {
 
   // Fetches the observed per-tier expectancy from the most-recent
   // stored backtest. 404 (no runs yet) is not a failure — we just leave
-  // the store's tierExpectancy at null so the trade card doesn't render
+  // the store's tierExpectancy at null so the scanner doesn't render
   // an evidence line it can't back with data.
   const fetchTierExpectancy = useCallback(async () => {
     try {

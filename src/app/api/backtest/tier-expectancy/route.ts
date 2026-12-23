@@ -1,8 +1,8 @@
 // GET the observed per-tier expectancy from the most-recent backtest run.
 //
-// This is what the trade card displays inline next to STRONG BUY / BUY /
-// SELL / STRONG SELL to give the user honest evidence of how recommendations
-// at each tier have historically performed. Reading the latest run (rather
+// This feeds the evidence banner at the top of the scanner, which gives the
+// user honest evidence of how recommendations at each tier have historically
+// performed. Reading the latest run (rather
 // than a hard-coded number) means the display updates automatically the
 // next time a fresh backtest is stored.
 //

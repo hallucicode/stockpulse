@@ -329,4 +329,108 @@ describe("ScannerView", () => {
       expect(screen.getByText(/20 shares/)).toBeInTheDocument();
     });
   });
+
+  describe("strategy evidence banner", () => {
+    const zeroStats = {
+      tradeCount: 0,
+      winRate: NaN,
+      expectancy: 0,
+      avgWin: 0,
+      avgLoss: 0,
+      totalPL: 0,
+    };
+
+    it("renders the banner once with warning tone when any tier has negative expectancy", () => {
+      useStore.setState({
+        scannerData: [makeStock("AAA")],
+        tierExpectancy: {
+          STRONG_BUY: {
+            tradeCount: 31,
+            winRate: 0.23,
+            expectancy: -76,
+            avgWin: 118,
+            avgLoss: -168,
+            totalPL: -2361,
+          },
+          BUY: zeroStats,
+          HOLD: zeroStats,
+          SELL: zeroStats,
+          STRONG_SELL: zeroStats,
+        },
+        tierExpectancySourceRunId: "run-1",
+      });
+      render(<ScannerView />);
+      // Rendered exactly once, not per-card.
+      const banners = screen.getAllByLabelText(/strategy evidence from latest backtest/i);
+      expect(banners).toHaveLength(1);
+      const banner = banners[0];
+      // Reads as a plain-English sentence with the raw counts made
+      // explicit — wins/losses/sample size all present as words.
+      // 31 trades × 23% win rate → round(7.13) = 7 winners, 24 losers.
+      expect(banner.textContent).toMatch(/STRONG BUY/);
+      expect(banner.textContent).toMatch(/31 signals taken/);
+      expect(banner.textContent).toMatch(/7 won and 24 lost/);
+      expect(banner.textContent).toMatch(/lost \$76/);
+      // Tone is warning (rose) because expectancy is negative.
+      expect(banner.className).toMatch(/rose/);
+      // Copy makes the honest reading of the number explicit.
+      expect(banner.textContent).toMatch(/curate hard/i);
+    });
+
+    it("uses positive tone when every tier with data has non-negative expectancy", () => {
+      useStore.setState({
+        scannerData: [makeStock("AAA")],
+        tierExpectancy: {
+          STRONG_BUY: {
+            tradeCount: 20,
+            winRate: 0.6,
+            expectancy: 30,
+            avgWin: 100,
+            avgLoss: -60,
+            totalPL: 600,
+          },
+          BUY: zeroStats,
+          HOLD: zeroStats,
+          SELL: zeroStats,
+          STRONG_SELL: zeroStats,
+        },
+        tierExpectancySourceRunId: "run-2",
+      });
+      render(<ScannerView />);
+      const banner = screen.getByLabelText(/strategy evidence from latest backtest/i);
+      expect(banner.className).toMatch(/emerald/);
+      // 20 × 0.6 = 12 wins, 8 losses. Verb is "gained".
+      expect(banner.textContent).toMatch(/20 signals taken/);
+      expect(banner.textContent).toMatch(/12 won and 8 lost/);
+      expect(banner.textContent).toMatch(/gained \$30/);
+      // No "curate hard" copy when the number isn't scary.
+      expect(banner.textContent).not.toMatch(/curate hard/i);
+    });
+
+    it("stays silent when tierExpectancy is null (no backtest run yet)", () => {
+      useStore.setState({
+        scannerData: [makeStock("AAA")],
+        tierExpectancy: null,
+        tierExpectancySourceRunId: null,
+      });
+      render(<ScannerView />);
+      expect(screen.queryByLabelText(/strategy evidence/i)).toBeNull();
+    });
+
+    it("stays silent when every tier has zero trades", () => {
+      useStore.setState({
+        scannerData: [makeStock("AAA")],
+        tierExpectancy: {
+          STRONG_BUY: zeroStats,
+          BUY: zeroStats,
+          HOLD: zeroStats,
+          SELL: zeroStats,
+          STRONG_SELL: zeroStats,
+        },
+        tierExpectancySourceRunId: "run-3",
+      });
+      render(<ScannerView />);
+      expect(screen.queryByLabelText(/strategy evidence/i)).toBeNull();
+    });
+  });
 });

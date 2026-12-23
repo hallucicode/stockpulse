@@ -5,7 +5,7 @@
 // This module groups a completed backtest's trades by that bucket and
 // computes observed expectancy + win-rate per tier — the numbers that
 // let a user see "STRONG BUY has historically been -$47/trade over 53
-// trades" inline next to the recommendation on the trade card.
+// trades" in the banner at the top of the scanner.
 //
 // Motivation: Phase 15c's iteration loop confirmed the technical-only
 // strategy has a genuinely-negative expectancy on the STRONG BUY tier
