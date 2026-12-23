@@ -16,7 +16,7 @@ import { finnhubFetch, getFinnhubKey } from "./finnhub";
 import { serialThrottle, type ThrottleStepResult } from "./throttle";
 import type { InsiderTxn } from "./insiders";
 
-interface FinnhubInsiderRow {
+export interface FinnhubInsiderRow {
   name: string;
   share?: number;
   change?: number;
@@ -26,7 +26,7 @@ interface FinnhubInsiderRow {
   transactionPrice?: number;
 }
 
-interface FinnhubInsiderResponse {
+export interface FinnhubInsiderResponse {
   data?: FinnhubInsiderRow[];
   symbol?: string;
 }
@@ -67,45 +67,51 @@ async function fetchInsidersForSymbol(symbol: string): Promise<FetchResult> {
   }
 }
 
+/** A provider row as we store it, or null when it says nothing useful. */
+export function toInsiderRecord(symbol: string, r: FinnhubInsiderRow) {
+  if (!r.transactionDate || !r.name) return null;
+  const shareChange = typeof r.change === "number" ? r.change : 0;
+  // Typically option exercises that net out.
+  if (shareChange === 0) return null;
+  const transactionDate = new Date(r.transactionDate);
+  if (!Number.isFinite(transactionDate.getTime())) return null;
+  const filingDate = new Date(r.filingDate ?? NaN);
+  const price =
+    typeof r.transactionPrice === "number" && Number.isFinite(r.transactionPrice)
+      ? r.transactionPrice
+      : null;
+  return {
+    symbol,
+    filerName: r.name,
+    transactionDate,
+    filingDate: Number.isFinite(filingDate.getTime()) ? filingDate : null,
+    transactionCode: r.transactionCode ?? null,
+    shareChange,
+    price,
+    totalValue: price !== null ? Math.abs(shareChange) * price : null,
+  };
+}
+
 async function persistInsiders(
   symbol: string,
   rows: FinnhubInsiderRow[]
 ): Promise<void> {
   for (const r of rows) {
-    if (!r.transactionDate || !r.name) continue;
-    const change = typeof r.change === "number" ? r.change : 0;
-    if (change === 0) continue; // ignore zero-change records (typically option exercises that net out)
-    const price =
-      typeof r.transactionPrice === "number" && Number.isFinite(r.transactionPrice)
-        ? r.transactionPrice
-        : null;
-    const totalValue = price !== null ? Math.abs(change) * price : null;
-    const transactionDate = new Date(r.transactionDate);
-    if (!Number.isFinite(transactionDate.getTime())) continue;
+    const record = toInsiderRecord(symbol, r);
+    if (!record) continue;
+    const { filerName, transactionDate, shareChange, ...details } = record;
     try {
       await db.insiderTransaction.upsert({
         where: {
           symbol_filerName_transactionDate_shareChange: {
             symbol,
-            filerName: r.name,
+            filerName,
             transactionDate,
-            shareChange: change,
+            shareChange,
           },
         },
-        update: {
-          transactionCode: r.transactionCode ?? null,
-          price,
-          totalValue,
-        },
-        create: {
-          symbol,
-          filerName: r.name,
-          transactionDate,
-          transactionCode: r.transactionCode ?? null,
-          shareChange: change,
-          price,
-          totalValue,
-        },
+        update: details,
+        create: record,
       });
     } catch (err) {
       log.warn("insiders", "upsert.failure", { symbol, name: r.name, error: err });

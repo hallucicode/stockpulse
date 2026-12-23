@@ -47,7 +47,7 @@ describe("AdminPage", () => {
       screen.getByRole("heading", { level: 2, name: /^backtest$/i })
     ).toBeDefined();
     expect(
-      screen.getByRole("heading", { level: 2, name: /^historical bars$/i })
+      screen.getByRole("heading", { level: 2, name: /^historical data$/i })
     ).toBeDefined();
     expect(
       screen.getByRole("heading", { level: 2, name: /^logs & health$/i })
@@ -60,7 +60,7 @@ describe("AdminPage", () => {
     // a distinctive phrase from each so future edits don't accidentally
     // reduce them to bare links.
     expect(screen.getByText(/walk-forward simulator/i)).toBeDefined();
-    expect(screen.getByText(/backfills/i)).toBeDefined();
+    expect(screen.getByText(/start downloads/i)).toBeDefined();
     expect(screen.getByText(/structured log stream/i)).toBeDefined();
   });
 });

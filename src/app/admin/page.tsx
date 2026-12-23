@@ -21,9 +21,9 @@ const TOOLS: Tool[] = [
   },
   {
     href: "/historical",
-    label: "Historical bars",
+    label: "Historical data",
     description:
-      "Manage the historical price database that the backtest reads from. Trigger per-symbol backfills, inspect gaps and coverage.",
+      "Past prices, news and insider trades that the backtests read from. Start downloads and check coverage.",
   },
   {
     href: "/logs",

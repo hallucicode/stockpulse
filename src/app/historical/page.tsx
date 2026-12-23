@@ -10,6 +10,7 @@
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { SignalDownloadCard } from "@/components/signal-download-card";
 import { Sparkline } from "@/components/sparkline";
 import {
   BackfillProgressCard,
@@ -237,6 +238,8 @@ export default function HistoricalPage() {
       </div>
 
       {progress && <BackfillProgressCard progress={progress} />}
+
+      <SignalDownloadCard />
 
       {loading ? (
         <div className="text-slate-500 text-sm">Loading…</div>

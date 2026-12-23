@@ -77,6 +77,7 @@ import { sleep } from "./throttle";
 import type { Regime, SectorRotationInfo } from "@/types";
 import { pruneOldLogs } from "./log-persistence";
 import { advancePaperTrading } from "./paper-trading-source";
+import { continueSignalDownloads } from "./signal-download-source";
 import {
   maybeLogRecommendation,
   pruneOldRecommendations,
@@ -85,6 +86,7 @@ import {
   ANALYSIS_HISTORY_DAYS,
   PAPER_TRADING_CONFIG,
   RECOMMENDATION_LOG_CONFIG,
+  SIGNAL_DOWNLOAD_CONFIG,
 } from "./config";
 
 const yf = new YahooFinance();
@@ -540,6 +542,13 @@ function registerCrons(): void {
     name: "paper-trading",
     intervalMs: PAPER_TRADING_CONFIG.checkIntervalMs,
     run: () => advancePaperTrading(),
+  });
+  registerCron({
+    name: "signal-download",
+    intervalMs: SIGNAL_DOWNLOAD_CONFIG.checkIntervalMs,
+    // The daily updates start with the app and go first.
+    runOnStart: false,
+    run: () => continueSignalDownloads(),
   });
   registerCron({
     name: "log-prune",

@@ -23,7 +23,7 @@ import { serialThrottle, type ThrottleStepResult } from "./throttle";
 import type { DiagnosisInfo } from "@/types";
 
 // Finnhub `/company-news` row shape. Subset we use.
-interface FinnhubNewsRow {
+export interface FinnhubNewsRow {
   id: number; // numeric id, used as our `externalId`
   category: string;
   datetime: number; // unix seconds

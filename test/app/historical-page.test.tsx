@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import HistoricalPage from "@/app/historical/page";
 
+// Has its own tests and its own requests.
+vi.mock("@/components/signal-download-card", () => ({
+  SignalDownloadCard: () => null,
+}));
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));

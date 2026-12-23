@@ -319,6 +319,7 @@ model InsiderTransaction {
   symbol          String
   filerName       String
   transactionDate DateTime
+  filingDate      DateTime? // when the trade became public; null on rows stored before this column existed
   transactionCode String?  // SEC code: "P" (purchase), "S" (sale), "A" (award), etc.
   shareChange     Float    // signed: positive = bought, negative = sold
   price           Float?
@@ -569,4 +570,20 @@ model PaperEquityPoint {
   recordedAt     DateTime @default(now())
 
   @@id([strategy, date])
+}
+
+/// Progress of the one-off download of past signals, one row per kind.
+/// Saved after every stock, so an interrupted download continues where it
+/// stopped. `finishedAt` is null while there is work left.
+model SignalDownload {
+  kind       String    @id // "insiders" | "news"
+  total      Int
+  processed  Int       @default(0)
+  failed     Int       @default(0) // stocks the provider refused
+  rowsAdded  Int       @default(0)
+  cursor     String    @default("") // last finished symbol, in alphabetical order
+  waitingFor String?   // "daily-updates" | "provider" | null = downloading
+  startedAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  finishedAt DateTime?
 }

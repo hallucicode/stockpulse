@@ -166,6 +166,28 @@ export const RISK_CONFIG = {
  */
 export const SIGNAL_HISTORY_DAYS = 5 * 365;
 
+// ─── One-off download of past signals ───
+export const SIGNAL_DOWNLOAD_CONFIG = {
+  // Also the pause after the provider refuses a request (60 per minute).
+  checkIntervalMs: 60_000,
+  requestSpacingMs: 1100,
+  insertChunkSize: 200,
+  news: {
+    historyDays: 365, // the free plan has no older news
+    // Pages hold about 250 headlines, newest first; a few fewer still
+    // means "there is more".
+    fullPageRows: 240,
+    // A stock with a full page in under a week gets one page per week
+    // instead of every headline: NVDA alone would need 180 requests.
+    minStepDays: 7,
+  },
+  insiders: {
+    historyDays: SIGNAL_HISTORY_DAYS,
+    fullPageRows: 1990, // pages hold 2,000
+    minStepDays: 1,
+  },
+} as const;
+
 // ─── News + diagnosis (Phase 4) ───
 //
 // Finnhub `/company-news` ingestion + keyword-based diagnosis. Everything
