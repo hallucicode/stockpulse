@@ -11,7 +11,7 @@
 
 import { db } from "./db";
 import { log } from "./logger";
-import { INSIDERS_CONFIG } from "./config";
+import { INSIDERS_CONFIG, SIGNAL_HISTORY_DAYS } from "./config";
 import { finnhubFetch, getFinnhubKey } from "./finnhub";
 import { serialThrottle, type ThrottleStepResult } from "./throttle";
 import type { InsiderTxn } from "./insiders";
@@ -111,10 +111,9 @@ async function persistInsiders(
       log.warn("insiders", "upsert.failure", { symbol, name: r.name, error: err });
     }
   }
-  // Trim rows older than the lookback window — keeps the table small.
-  const cutoff = new Date(
-    Date.now() - INSIDERS_CONFIG.lookbackDays * 86_400_000
-  );
+  // Keep years, not weeks: backtests need to know what was known on a past
+  // day. Readers apply their own, much shorter window.
+  const cutoff = new Date(Date.now() - SIGNAL_HISTORY_DAYS * 86_400_000);
   await db.insiderTransaction.deleteMany({
     where: { symbol, transactionDate: { lt: cutoff } },
   });
