@@ -17,7 +17,7 @@
 import YahooFinance from "yahoo-finance2";
 import { db } from "./db";
 import { log } from "./logger";
-import { ANALYSTS_CONFIG } from "./config";
+import { ANALYSTS_CONFIG, SIGNAL_HISTORY_DAYS } from "./config";
 import { serialThrottle, type ThrottleStepResult } from "./throttle";
 import type { AnalystEvent } from "./analysts";
 
@@ -104,9 +104,12 @@ async function persistAnalysts(
       });
     }
   }
-  // Rows are never deleted: Yahoo returns each stock's full rating
-  // history, which is needed to test analyst signals in a backtest.
-  // Readers apply their own date window.
+  // Keep years, not weeks: backtests need to know what was known on a past
+  // day. Readers apply their own, much shorter window.
+  const cutoff = new Date(Date.now() - SIGNAL_HISTORY_DAYS * 86_400_000);
+  await db.analystAction.deleteMany({
+    where: { symbol, publishedAt: { lt: cutoff } },
+  });
 }
 
 export async function refreshAllAnalysts(): Promise<{

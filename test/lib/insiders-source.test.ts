@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { SIGNAL_HISTORY_DAYS } from "@/lib/config";
 
 vi.mock("@/lib/config", async () => {
   const real: any = await vi.importActual("@/lib/config");
@@ -75,8 +76,10 @@ describe("refreshAllInsiders", () => {
     const r = await mod.refreshAllInsiders();
     expect(r.succeeded).toBe(2);
     expect(dbMock.insiderTransaction.upsert).toHaveBeenCalledTimes(2);
-    // History is needed for backtests; a refresh must never erase it.
-    expect(dbMock.insiderTransaction.deleteMany).not.toHaveBeenCalled();
+    // Backtests need years of history: only rows past that may go.
+    const { where } = dbMock.insiderTransaction.deleteMany.mock.calls[0][0];
+    const ageDays = (Date.now() - where.transactionDate.lt.getTime()) / 86_400_000;
+    expect(ageDays).toBeCloseTo(SIGNAL_HISTORY_DAYS, 0);
   });
 
   it("classifies 429 as rate_limited", async () => {

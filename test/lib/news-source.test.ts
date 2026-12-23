@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { SIGNAL_HISTORY_DAYS } from "@/lib/config";
 
 // Speed: shrink request spacing + rate-limit backoff so tests don't actually
 // wait. Defaults are 1100ms / 60s; tests set both to 0.
@@ -89,8 +90,10 @@ describe("refreshNewsForWatchlist", () => {
     expect(r.rateLimited).toBe(0);
     expect(r.errored).toBe(0);
     expect(dbMock.newsItem.upsert).toHaveBeenCalledTimes(2);
-    // History is needed for backtests; a refresh must never erase it.
-    expect(dbMock.newsItem.deleteMany).not.toHaveBeenCalled();
+    // Backtests need years of history: only rows past that may go.
+    const { where } = dbMock.newsItem.deleteMany.mock.calls[0][0];
+    const ageDays = (Date.now() - where.publishedAt.lt.getTime()) / 86_400_000;
+    expect(ageDays).toBeCloseTo(SIGNAL_HISTORY_DAYS, 0);
   });
 
   it("classifies 429 as rate_limited and other failures as errored", async () => {
