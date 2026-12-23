@@ -16,6 +16,7 @@ import {
   type BacktestResult,
   type RunBacktestOptions,
 } from "./backtest";
+import { BACKTEST_CONFIG } from "./config";
 import { log } from "./logger";
 
 /**
@@ -103,7 +104,10 @@ export async function runAndPersistBacktest(
 
   const persisted = await db.backtestRun.create({
     data: {
-      paramsJson: JSON.stringify(fullParams),
+      paramsJson: JSON.stringify({
+        ...fullParams,
+        engineVersion: BACKTEST_CONFIG.engineVersion,
+      }),
       resultJson: JSON.stringify(result),
       startedAt,
       completedAt,
@@ -117,6 +121,22 @@ export async function runAndPersistBacktest(
   });
 
   return { runId: persisted.id, result };
+}
+
+/**
+ * Latest run made with the current execution rules, or null. Runs from an
+ * older engine version are skipped: their numbers came from different
+ * fill and sizing rules, so quoting them as evidence would mislead.
+ */
+export async function findLatestComparableRun() {
+  return db.backtestRun.findFirst({
+    where: {
+      paramsJson: {
+        contains: `"engineVersion":${BACKTEST_CONFIG.engineVersion}`,
+      },
+    },
+    orderBy: { startedAt: "desc" },
+  });
 }
 
 export interface BacktestRunSummary {

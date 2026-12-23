@@ -739,6 +739,20 @@ export interface BacktestConfig {
    * spread model. 20 trading days ≈ one calendar month.
    */
   avgVolumeLookbackBars: number;
+  /**
+   * Trailing bars handed to analyzeStock on each simulated day. Long
+   * enough for every indicator to converge, and bounded so the cost per
+   * day does not grow with the length of the stored history.
+   */
+  analysisLookbackBars: number;
+  /**
+   * Version of the simulator's execution rules, stored with every run.
+   * Bump it whenever fills, sizing or candidate selection change, because
+   * results from different versions are not comparable.
+   *   1 = Phase 15b (entries filled at the day's high, watchlist order).
+   *   2 = entries at the open, best score first, sized from equity.
+   */
+  engineVersion: number;
 }
 
 export const BACKTEST_CONFIG: BacktestConfig = {
@@ -750,6 +764,8 @@ export const BACKTEST_CONFIG: BacktestConfig = {
   lowSpreadPct: 0.0005,
   highSpreadPct: 0.005,
   avgVolumeLookbackBars: 20,
+  analysisLookbackBars: 260,
+  engineVersion: 2,
 } as const;
 
 // ─── Background fetcher tuning ───

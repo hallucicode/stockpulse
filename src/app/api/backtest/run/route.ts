@@ -129,8 +129,12 @@ export async function POST(req: NextRequest) {
             filters,
           },
           {
-            onProgress: (event) => {
+            onProgress: async (event) => {
               controller.enqueue(jsonLine(event));
+              // The simulation is CPU-bound. Yielding once per simulated
+              // day lets the progress line flush and keeps the rest of
+              // the server responding during a long run.
+              await new Promise((resolve) => setImmediate(resolve));
             },
           }
         );
