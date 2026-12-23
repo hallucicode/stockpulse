@@ -93,8 +93,10 @@ Phases 0 through 13 have shipped (plus the 9.5 / 11.x sub-phases for ESLint, vit
 - Phase 15b.1 — Backtest: signal filters
 - Phase 15b.2 — Backtest: same-bar entry+exit bug fix
 - Phase 15b.3 — Backtest: realistic fills, ranking and sizing
+- Phase 15b.4 — Backtest: momentum strategy and S&P 500 comparison
 - Phase 15c — Backtest: metrics, per-signal attribution, weight tuner
 - Phase 15c.1 — UI honesty: backtest evidence banner on the scanner
+- Phase 16 — Paper trading for the momentum strategy *(now in its waiting period)*
 
 Each carries a "Deferred" sub-section — those deferrals are either folded into the relevant upcoming phase below or live in the "Unscheduled — open backlog" section at the bottom of this file.
 
@@ -168,41 +170,13 @@ UI from day one: you see historical-data quality (15a) before the backtest depen
 
 ---
 
-## Phase 16 — Paper-trading mode *(was "Phase 12")*
+## Phase 16 — Paper trading: the waiting period
 
-**Goal:** Run live without real money for **at least 12 months** (long enough to cover one regime change), prove it works on unseen data, then graduate.
+The feature is built (see Phase 16 in [`DONE.md`](./DONE.md)). What remains is time.
 
-### Tasks
-1. Prisma:
-   ```prisma
-   model PaperTrade {
-     id             String   @id
-     symbol         String
-     entryDate      DateTime
-     entryPrice     Float
-     stop           Float
-     target         Float
-     shares         Int
-     exitDate       DateTime?
-     exitPrice      Float?
-     exitReason     String?  // stop | target | time_stop | manual
-     pnl            Float?
-     signalSnapshot String   // JSON of full Analysis at entry
-     regime         String   // regime at entry
-   }
-   ```
-2. Background job: every BUY recommendation auto-opens a paper trade (subject to portfolio circuit breakers from Phase 2).
-3. Daily job: check existing paper trades against current price; close on stop/target/time stop.
-4. Apply realistic execution from Phase 11 to paper fills (don't fantasy-fill at midpoint).
-5. UI `/paper` tab: open positions, closed trades, equity curve, P&L by signal type, per-regime stats.
-6. Compare paper outcomes against backtest predictions weekly — divergence > 2σ = real-world signal of overfit.
-7. **Gating rule** for going live: 12 months paper-trading, results within 20% of backtest expectations, max drawdown ≤ backtest max drawdown × 1.3, at least one regime change covered.
+**Rule for using real money:** 12 months of paper trading, results within 20% of the backtest's, largest drop no more than 1.3× the backtest's, and at least one change of market regime covered.
 
-### Tests
-- Mock time progression to simulate trade lifecycle.
-- Edge: stop and target both touched same day — use intraday OHLC to resolve realistically (whichever was hit first).
-
-### Effort: **4 days** + **12-month soak time**.
+**Not built yet:** an automatic comparison with the backtest's expectations (warn when results differ by more than two standard deviations). It needs a few months of trades to mean anything. ~0.5 day.
 
 ---
 
@@ -412,22 +386,21 @@ Per the "default to skepticism" principle in the Guiding Principles section:
 
 ## Total timeline
 
-**Done so far:** ~55 days of build time across Phases 0–14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15c + 15c.1. Per-phase effort breakdowns live in [`DONE.md`](./DONE.md).
+**Done so far:** ~56 days of build time across Phases 0–14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15b.4 + 15c + 15c.1 + 16. Per-phase effort breakdowns live in [`DONE.md`](./DONE.md).
 
 ### 🚧 Remaining (priority order)
 
 | # | Phase | Effort | Cumulative remaining |
 |---|---|---|---|
 | 15d | Backtest — charts + polish *(GATE clears here)* | 1.5 d | 1.5 d |
-| 16 | Paper trading | 4 d (+ 12 mo soak) | 5.5 d |
-| 16.1 | Paper-trade carve-out for audit-log prune | 0.5 d | 6 d |
-| 17 | Postgres migration | 1.5 d | 7.5 d |
-| 18 | Decay monitoring | 3 d | 10.5 d |
-| 19 | Alternative data | 5 d | 15.5 d |
-| 20 | Portfolio optimization | 5 d | 20.5 d |
-| 21 | Cost-bearing AI *(gated on 15d)* | 3–15 d | up to 35.5 d |
+| 16.1 | Paper-trade carve-out for audit-log prune | 0.5 d | 2 d |
+| 17 | Postgres migration | 1.5 d | 3.5 d |
+| 18 | Decay monitoring | 3 d | 6.5 d |
+| 19 | Alternative data | 5 d | 11.5 d |
+| 20 | Portfolio optimization | 5 d | 16.5 d |
+| 21 | Cost-bearing AI *(gated on 15d)* | 3–15 d | up to 31.5 d |
 
-**~1.5 days to reach Phase 16** (paper trading), then **~4–5 weeks** of remaining build before the 12-month soak begins. Phase 15 (split 15a–d; 15a + 15b + 15b.1 + 15b.2 + 15c done) is the gate that unlocks Phase 16, and Phase 21 (LLM enhancements).
+Paper trading started its 12-month waiting period with Phase 16. **About 4 weeks** of planned building remain and can happen alongside it. Phase 15 (split 15a–d; 15a + 15b + 15b.1 + 15b.2 + 15c done) is the gate that unlocks Phase 16, and Phase 21 (LLM enhancements).
 
 ### What's "left behind" at the bottom — and why that's intentional now
 

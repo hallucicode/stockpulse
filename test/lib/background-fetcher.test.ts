@@ -134,6 +134,9 @@ function freshHistory(bars = 10) {
 
 const marketMock: any = { getHistory: vi.fn() };
 vi.mock("@/lib/market-data", () => marketMock);
+vi.mock("@/lib/paper-trading-source", () => ({
+  advancePaperTrading: vi.fn().mockResolvedValue("not-started"),
+}));
 
 const analysisMock: any = { analyzeStock: vi.fn() };
 vi.mock("@/lib/analysis", () => analysisMock);

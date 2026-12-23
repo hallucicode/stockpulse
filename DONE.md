@@ -2,7 +2,7 @@
 
 Phases that have shipped. The active roadmap lives in `IMPLEMENTATION_PLAN.md` — when an upcoming phase is finished, **move its section here** so the active plan stays focused on what's still to do.
 
-**Done so far:** Phases 0 through 14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15c + 15c.1 (~55 days of build time).
+**Done so far:** Phases 0 through 14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15b.4 + 15c + 15c.1 + 16 (~56 days of build time).
 
 ---
 
@@ -1069,3 +1069,35 @@ Under budget because the iteration loop terminated after 1 attempt when we hit t
 **Tests & coverage:** 1088 tests. Coverage 98.43 / 92.66 / 96.13 / 98.43.
 
 ### Effort: **~0.5 day.**
+
+---
+
+## Phase 15b.4 — Momentum strategy, S&P 500 comparison, scanner history fix ✅ DONE
+
+**Shipped (#22):** `src/lib/backtest-strategies.ts` with a selectable strategy, a 12-month momentum strategy, and the S&P 500's return next to every backtest result. Momentum returned +35%, +36% and +54% on the seed list in the three test periods, against +25%, +13% and +21% for the S&P 500. The watchlist was picked in 2026, which flatters it.
+
+**Shipped (#23):** the live scanner downloaded about 41 trading days, too few for its 50-day average, so its moving-average signals could never fire. It now downloads the same history the backtest uses.
+
+---
+
+## Phase 16 — Paper trading for the momentum strategy ✅ DONE *(12-month waiting period running)*
+
+**Goal:** see whether momentum works on prices nobody has seen yet, before it influences any recommendation. The past can't answer that: the watchlist was picked in 2026, which flatters every backtest.
+
+**Shipped:**
+- **`src/lib/trading-simulator.ts`** — the daily trading rules, moved out of `backtest.ts` and now shared by the backtest and paper trading.
+- **`src/lib/paper-trading.ts`** (pure) — which trading days are finished, and corrections for stock splits.
+- **`src/lib/paper-trading-source.ts`** — downloads prices, processes each finished day and saves it in one transaction. Runs hourly; does nothing when there is no new day.
+- **Three tables:** `PaperAccount`, `PaperTrade`, `PaperEquityPoint`. Needs `npm run db:push`.
+- **`/paper` page**, linked from `/admin`: account value next to the S&P 500, planned orders, open positions, closed trades.
+
+**If the app was off**, it catches up day by day. Each day uses only prices up to that day and only stocks already on the watchlist then. Days filled in late are counted on the page.
+
+**Deviations from plan:**
+- Follows the momentum strategy, not every BUY label. Phase 15b.3 showed those labels do no better than random picks.
+- No `signalSnapshot` or `regime` columns: momentum uses neither.
+- The automatic comparison with the backtest is deferred until there are enough trades.
+
+**Checked:** replaying July 2025 – June 2026 through paper trading, with random gaps as if the app was off, gave exactly the backtest's result: 251 days, 117 closed trades, $0 difference on every day.
+
+### Effort: **~1 day.**

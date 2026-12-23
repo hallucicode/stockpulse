@@ -798,6 +798,30 @@ export const MOMENTUM_STRATEGY_CONFIG = {
   maxHoldDays: 20, // sell after about one month
 } as const;
 
+// ─── Paper trading (Phase 16) ───
+export const PAPER_TRADING_CONFIG = {
+  startingCapital: 50_000,
+  minAvgDollarVolume: 20_000_000, // same filter the backtest results used
+  // Look for a finished trading day this often. Cheap when there is none.
+  checkIntervalMs: 60 * 60 * 1000,
+  // A day's prices count as final from 16:30 New York time.
+  sessionFinalMinutes: 16 * 60 + 30,
+  // Calendar days of prices to download: a year of trading days plus room.
+  // Time the app was switched off is added on top.
+  historyDays: 400,
+  batchSize: 10,
+  batchDelayMs: 1000,
+  // Hold off on a day until at least this share of symbols has prices.
+  minCoverage: 0.8,
+  // Wait this many days for missing prices before moving on without them
+  // (a stock we hold may have been delisted).
+  maxWaitDays: 5,
+  // Results written more than this long after the day itself are "late".
+  lateAfterDays: 4,
+  // Adjust a holding for a split when its past close changed by more.
+  splitTolerance: 0.02,
+} as const;
+
 // ─── Background fetcher tuning ───
 export const FETCHER_CONFIG = {
   batchSize: 10,

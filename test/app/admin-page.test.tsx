@@ -37,6 +37,7 @@ describe("AdminPage", () => {
     // cross-reference each other in prose, which makes name-based lookups
     // ambiguous.
     expect(container.querySelector('a[href="/backtest"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/paper"]')).not.toBeNull();
     expect(container.querySelector('a[href="/historical"]')).not.toBeNull();
     expect(container.querySelector('a[href="/logs"]')).not.toBeNull();
 

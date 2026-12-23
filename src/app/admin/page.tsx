@@ -14,6 +14,12 @@ const TOOLS: Tool[] = [
       "Walk-forward simulator over stored historical bars. Tabs: Trades, Metrics (Sharpe/Sortino/drawdown), By Signal (per-signal expectancy + weight suggestions).",
   },
   {
+    href: "/paper",
+    label: "Paper trading",
+    description:
+      "Follows the momentum strategy from today onwards with pretend money, next to the S&P 500. Shows planned orders, open positions and closed trades.",
+  },
+  {
     href: "/historical",
     label: "Historical bars",
     description:

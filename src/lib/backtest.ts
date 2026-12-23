@@ -1,5 +1,6 @@
 // Phase 15b — walk-forward simulator.
 //
+// The daily rules live in trading-simulator.ts, shared with paper trading.
 // For each trading day D in [startDate, endDate]:
 //   1. Fill the orders queued on the previous day at D's OPEN, sized
 //      from the previous close's total equity.
@@ -27,28 +28,25 @@
 
 import type { HistoricalBar } from "@/types";
 import {
-  computeAvgDollarVolume,
-  computeSpread,
-  simulateMarketBuyFill,
-  simulateStopTargetExit,
-  type BacktestBar,
-} from "./backtest-execution";
-import {
   DEFAULT_STRATEGY,
-  getStrategy,
-  isAboveLongTrend,
   type BacktestFilters,
-  type EntryStrategy,
   type StrategyId,
 } from "./backtest-strategies";
 import { BACKTEST_CONFIG } from "./config";
-import { computePositionSize } from "./position-sizing";
 import { log } from "./logger";
+import {
+  BENCHMARK_SYMBOL,
+  closePosition,
+  createSimulator,
+  isTradableSymbol,
+  portfolioEquity,
+  type ClosedTrade,
+  type Portfolio,
+} from "./trading-simulator";
 
+export { BENCHMARK_SYMBOL, isTradableSymbol };
 export type { BacktestFilters, StrategyId };
-
-/** The market benchmark, also used for the market-uptrend check. */
-export const BENCHMARK_SYMBOL = "SPY";
+export type BacktestTrade = ClosedTrade;
 
 export interface BacktestParams {
   symbols: string[];
@@ -60,25 +58,6 @@ export interface BacktestParams {
   filters?: BacktestFilters;
   /** Defaults to the live scanner's signals. */
   strategy?: StrategyId;
-}
-
-export interface BacktestTrade {
-  symbol: string;
-  entryDate: string;
-  entryPrice: number;
-  exitDate: string;
-  exitPrice: number;
-  shares: number;
-  exitReason: "stop" | "target" | "time_exit" | "end_of_window";
-  pl: number;
-  plPct: number;
-  /** Technical signal labels active at entry (Analysis.signals). */
-  signalsAtEntry: string[];
-  /**
-   * The strategy's ranking score at entry: the composite score
-   * (-100..+100) for signals, or the past-year gain in % for momentum.
-   */
-  scoreAtEntry: number;
 }
 
 export interface EquityPoint {
@@ -130,47 +109,6 @@ export interface RunBacktestOptions {
   onProgress?: (event: BacktestProgressEvent) => void | Promise<void>;
 }
 
-interface OpenPosition {
-  symbol: string;
-  entryDate: string;
-  entryPrice: number;
-  shares: number;
-  stopPrice: number;
-  targetPrice: number;
-  signalsAtEntry: string[];
-  scoreAtEntry: number;
-  /** Most recent close seen; values the position on days without a bar. */
-  lastClose: number;
-  /** Trading days with a bar since entry (0 on the entry day). */
-  daysHeld: number;
-}
-
-/** An order decided after D's close, to be filled at D+1's open. */
-interface QueuedEntry {
-  symbol: string;
-  stopPrice: number;
-  targetPrice: number;
-  signalsAtEntry: string[];
-  scoreAtEntry: number;
-  avgDollarVolume: number;
-}
-
-/** Mutable portfolio state, owned by a single runBacktest call. */
-interface Portfolio {
-  cash: number;
-  positions: Map<string, OpenPosition>;
-  trades: BacktestTrade[];
-}
-
-/**
- * Indexes (^GSPC), futures (ES=F) and currencies (EURUSD=X) share the
- * watchlist but are not shares anyone can buy, and they trade on Sundays,
- * which would otherwise add non-trading days to the simulation.
- */
-export function isTradableSymbol(symbol: string): boolean {
-  return !/[\^=]/.test(symbol);
-}
-
 /**
  * Determine the trading-date union across all symbols, restricted to
  * [startDate, endDate]. Returns sorted unique ISO YYYY-MM-DD strings.
@@ -191,89 +129,6 @@ function collectTradingDates(
   return Array.from(dates).sort();
 }
 
-/** Convert a HistoricalBar to the execution-model's BacktestBar shape. */
-function toBacktestBar(b: HistoricalBar): BacktestBar {
-  return {
-    open: b.open,
-    high: b.high,
-    low: b.low,
-    close: b.close,
-    volume: b.volume,
-  };
-}
-
-/**
- * Build an index for each symbol: dateString → bar-array index. Lets
- * the inner loop do O(1) "is symbol tradable on day D" lookups.
- */
-function buildDateIndex(
-  barsBySymbol: Record<string, HistoricalBar[]>
-): Map<string, Map<string, number>> {
-  const index = new Map<string, Map<string, number>>();
-  for (const [symbol, bars] of Object.entries(barsBySymbol)) {
-    const inner = new Map<string, number>();
-    bars.forEach((b, i) => {
-      inner.set(b.date.slice(0, 10), i);
-    });
-    index.set(symbol, inner);
-  }
-  return index;
-}
-
-/** Trailing average dollar volume for the window ending at `barIdx`. */
-function trailingDollarVolume(bars: HistoricalBar[], barIdx: number): number {
-  const lookback = BACKTEST_CONFIG.avgVolumeLookbackBars;
-  const window = bars.slice(Math.max(0, barIdx - lookback + 1), barIdx + 1);
-  return computeAvgDollarVolume(window.map(toBacktestBar), lookback);
-}
-
-/** Total account value: cash plus every position at its last close. */
-function portfolioEquity(portfolio: Portfolio): number {
-  let equity = portfolio.cash;
-  for (const pos of portfolio.positions.values()) {
-    equity += pos.lastClose * pos.shares;
-  }
-  return equity;
-}
-
-function closePosition(
-  portfolio: Portfolio,
-  pos: OpenPosition,
-  exitDate: string,
-  exitPrice: number,
-  exitReason: BacktestTrade["exitReason"]
-): void {
-  portfolio.cash += exitPrice * pos.shares;
-  portfolio.trades.push({
-    symbol: pos.symbol,
-    entryDate: pos.entryDate,
-    entryPrice: pos.entryPrice,
-    exitDate,
-    exitPrice,
-    shares: pos.shares,
-    exitReason,
-    pl: (exitPrice - pos.entryPrice) * pos.shares,
-    plPct: ((exitPrice - pos.entryPrice) / pos.entryPrice) * 100,
-    signalsAtEntry: pos.signalsAtEntry,
-    scoreAtEntry: pos.scoreAtEntry,
-  });
-  portfolio.positions.delete(pos.symbol);
-}
-
-/** The order for tomorrow if the strategy wants this symbol, else null. */
-function evaluateCandidate(
-  strategy: EntryStrategy,
-  symbol: string,
-  bars: HistoricalBar[],
-  barIdx: number,
-  filters: BacktestFilters
-): QueuedEntry | null {
-  const avgDollarVolume = trailingDollarVolume(bars, barIdx);
-  if (avgDollarVolume < (filters.minAvgDollarVolume ?? 0)) return null;
-  const setup = strategy.evaluate({ symbol, bars, barIdx, filters });
-  return setup && { symbol, avgDollarVolume, ...setup };
-}
-
 /** Benchmark price change across the window in %, or null without data. */
 function benchmarkReturnPct(
   bars: HistoricalBar[],
@@ -286,15 +141,6 @@ function benchmarkReturnPct(
   });
   if (inWindow.length < 2) return null;
   return (inWindow[inWindow.length - 1].close / inWindow[0].close - 1) * 100;
-}
-
-/** Best score first; ties go to the more liquid name, then by symbol. */
-function byPriority(a: QueuedEntry, b: QueuedEntry): number {
-  return (
-    b.scoreAtEntry - a.scoreAtEntry ||
-    b.avgDollarVolume - a.avgDollarVolume ||
-    a.symbol.localeCompare(b.symbol)
-  );
 }
 
 /**
@@ -318,133 +164,27 @@ export async function runBacktest(
   const symbols = params.symbols.filter(isTradableSymbol);
   const bars: Record<string, HistoricalBar[]> = {};
   for (const symbol of symbols) bars[symbol] = barsBySymbol[symbol] ?? [];
-  const dateIndex = buildDateIndex(bars);
   const tradingDates = collectTradingDates(bars, startDate, endDate);
-  const barIndexOn = (symbol: string, date: string) =>
-    dateIndex.get(symbol)?.get(date);
-
-  const strategy = getStrategy(params.strategy ?? DEFAULT_STRATEGY);
   const benchmarkBars = barsBySymbol[BENCHMARK_SYMBOL] ?? [];
-  const benchmarkIndex = buildDateIndex({ [BENCHMARK_SYMBOL]: benchmarkBars });
-  if (strategy.requiresMarketUptrend && benchmarkBars.length === 0) {
-    throw new Error(
-      `This strategy needs ${BENCHMARK_SYMBOL} price history. Backfill it on /historical first.`
-    );
-  }
-  const marketAllowsEntries = (date: string): boolean => {
-    if (!strategy.requiresMarketUptrend) return true;
-    const barIdx = benchmarkIndex.get(BENCHMARK_SYMBOL)?.get(date);
-    return barIdx !== undefined && isAboveLongTrend(benchmarkBars, barIdx);
-  };
 
   const portfolio: Portfolio = {
     cash: startingCapital,
     positions: new Map(),
     trades: [],
   };
+  const simulator = createSimulator({
+    symbols,
+    bars: { ...bars, [BENCHMARK_SYMBOL]: benchmarkBars },
+    strategy: params.strategy ?? DEFAULT_STRATEGY,
+    filters,
+    portfolio,
+  });
   const equityCurve: EquityPoint[] = [];
-  let queue: QueuedEntry[] = [];
-
-  const fillQueuedEntries = (date: string): void => {
-    // Sized from last night's equity: what the account was worth when
-    // the order was placed. Sizing from free cash (the old behaviour)
-    // shrank each position as more were opened.
-    const equity = portfolioEquity(portfolio);
-    for (const order of queue) {
-      const barIdx = barIndexOn(order.symbol, date);
-      if (barIdx === undefined) continue; // halted: a missed open is a missed trade
-      const bar = bars[order.symbol][barIdx];
-      // Yesterday's volume: today's is unknown at the open.
-      const spreadPct = computeSpread(order.avgDollarVolume);
-      const fillPrice = simulateMarketBuyFill({
-        bar: toBacktestBar(bar),
-        spreadPct,
-      });
-      // Dead-thesis guard: stop and target come from D's close, so an
-      // overnight gap past either one invalidates the setup.
-      if (fillPrice >= order.targetPrice || fillPrice <= order.stopPrice) {
-        continue;
-      }
-      const size = computePositionSize({
-        portfolioValueUsd: equity,
-        entry: fillPrice,
-        stop: order.stopPrice,
-      });
-      if (!size || size.dollarValue > portfolio.cash) continue;
-      portfolio.cash -= size.dollarValue;
-      portfolio.positions.set(order.symbol, {
-        symbol: order.symbol,
-        entryDate: date,
-        entryPrice: fillPrice,
-        shares: size.shares,
-        stopPrice: order.stopPrice,
-        targetPrice: order.targetPrice,
-        signalsAtEntry: order.signalsAtEntry,
-        scoreAtEntry: order.scoreAtEntry,
-        lastClose: fillPrice,
-        daysHeld: 0,
-      });
-    }
-    queue = [];
-  };
-
-  const checkExits = (date: string): void => {
-    // Includes positions filled at today's open: from the open onwards
-    // the whole of today's range comes after the entry, so a stop
-    // touched today is a real loss.
-    for (const pos of Array.from(portfolio.positions.values())) {
-      const barIdx = barIndexOn(pos.symbol, date);
-      if (barIdx === undefined) continue; // no bar today (halt/delisting)
-      const bar = bars[pos.symbol][barIdx];
-      const spreadPct = computeSpread(
-        trailingDollarVolume(bars[pos.symbol], barIdx)
-      );
-      const exit = simulateStopTargetExit({
-        bar: toBacktestBar(bar),
-        stopPrice: pos.stopPrice,
-        targetPrice: pos.targetPrice,
-        spreadPct,
-      });
-      if (exit.reason && exit.price !== null) {
-        closePosition(portfolio, pos, date, exit.price, exit.reason);
-        continue;
-      }
-      if (strategy.maxHoldDays !== null && pos.daysHeld >= strategy.maxHoldDays) {
-        const price = bar.close * (1 - spreadPct / 2);
-        closePosition(portfolio, pos, date, price, "time_exit");
-        continue;
-      }
-      pos.lastClose = bar.close;
-      pos.daysHeld += 1;
-    }
-  };
-
-  const queueCandidates = (date: string): void => {
-    const freeSlots =
-      BACKTEST_CONFIG.maxOpenPositions - portfolio.positions.size;
-    if (freeSlots <= 0 || !marketAllowsEntries(date)) return;
-    const candidates: QueuedEntry[] = [];
-    for (const symbol of symbols) {
-      if (portfolio.positions.has(symbol)) continue;
-      const barIdx = barIndexOn(symbol, date);
-      if (barIdx === undefined) continue;
-      const order = evaluateCandidate(
-        strategy,
-        symbol,
-        bars[symbol],
-        barIdx,
-        filters
-      );
-      if (order) candidates.push(order);
-    }
-    queue = candidates.sort(byPriority).slice(0, freeSlots);
-  };
 
   for (let dayIdx = 0; dayIdx < tradingDates.length; dayIdx++) {
     const date = tradingDates[dayIdx];
-    fillQueuedEntries(date);
-    checkExits(date);
-    if (dayIdx < tradingDates.length - 1) queueCandidates(date);
+    simulator.tradeDay(date);
+    if (dayIdx < tradingDates.length - 1) simulator.planOrders(date);
 
     const equity = portfolioEquity(portfolio);
     equityCurve.push({
