@@ -2,7 +2,7 @@
 
 Phases that have shipped. The active roadmap lives in `IMPLEMENTATION_PLAN.md` — when an upcoming phase is finished, **move its section here** so the active plan stays focused on what's still to do.
 
-**Done so far:** Phases 0 through 14 + 15a + 15b + 15b.1 + 15b.2 + 15c (~54 days of build time).
+**Done so far:** Phases 0 through 14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15c + 15c.1 (~55 days of build time).
 
 ---
 
@@ -1028,3 +1028,44 @@ Under budget because the iteration loop terminated after 1 attempt when we hit t
 - 15d (charts + polish) as planned.
 - **New backlog item:** "UI honesty — show expectancy alongside recommendations on trade card". 0.5 day. Can ship anytime.
 - **New backlog item:** "Phase 15.x historical catalyst / regime reconstruction — make the backtest measure the full live strategy". Multi-day.
+
+---
+
+## Phase 15c.1 — UI honesty: evidence banner on the scanner ✅ DONE
+
+**Shipped (#20):** one plain-English banner at the top of the scanner with the number of trades, wins, losses and average result for STRONG BUY and BUY in the latest backtest. `src/lib/tier-expectancy.ts` groups trades by recommendation, `GET /api/backtest/tier-expectancy` serves it.
+
+**Deviation from plan:** the plan put the figure on every trade card. That repeated one number about the label next to 50 different stocks and read like data about each stock, so it became a single banner.
+
+### Effort: **~0.5 day.**
+
+---
+
+## Phase 15b.3 — Backtest: realistic fills, ranking and sizing ✅ DONE
+
+**Why this exists:** the question was whether the negative backtest came from a wrong test, wrong data or wrong signals. The stored -44.4% run (Jul 2025 – Jul 2026) was reproduced to the cent, then each cause was measured separately.
+
+**Corrects earlier entries in this file.** The 15b.2 and 15c notes call the negative results "honest". They were not: the simulator overstated losses. The weight-tuning result in 15c (-21% → -41%) was measured on that simulator too, so it should not be relied on.
+
+### The test was wrong
+- Every buy filled at the **day's high**, about 2% too expensive: $15.5k of the $22.2k loss.
+- Candidates were taken in **watchlist order**, ignoring the score. 79% of trades came from the first fifth of the list.
+- Positions left at the end were booked at $0 when the window ended on a day without a bar.
+- Size was based on remaining cash, and the volume filter saw the future.
+
+**Shipped (#21):** buys at the next open, best score first, sized from equity, stops active on the entry day, vetoed names and non-shares excluded. Runs store an `engineVersion`, and the scanner banner ignores older versions.
+
+### The data was mostly fine, the watchlist less so
+- 15 malformed bars out of 1.2 million.
+- **Selection bias:** 694 of 1,285 names were added from May 2026 onwards, mostly because they were trending. Their past results are flattering. Check conclusions against the 535 names seeded on 2026-04-10.
+
+### The signals have no measurable edge
+- Seed list, corrected simulator: -19% (Oct 2021 – Jun 2024), +24% (Jul 2024 – Jun 2025), -1% (Jul 2025 – Jul 2026).
+- Random picks from the same list, under the same rules, do about as well.
+- None of the 13 technical signals reliably predicted which stocks did better. "Sharp Weekly Dip" (+20 points) was followed by worse returns in 2021–2024.
+
+**Method, for next time:** choose on 2021–2025, check the last year once, and always compare with random picks and the S&P 500. The last year has now been used, so it is no longer an untouched test.
+
+**Tests & coverage:** 1088 tests. Coverage 98.43 / 92.66 / 96.13 / 98.43.
+
+### Effort: **~0.5 day.**
