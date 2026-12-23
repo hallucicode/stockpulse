@@ -174,16 +174,17 @@ export const SIGNAL_DOWNLOAD_CONFIG = {
   insertChunkSize: 200,
   news: {
     historyDays: 365, // the free plan has no older news
-    // Pages hold about 250 headlines, newest first; a few fewer still
-    // means "there is more".
-    fullPageRows: 240,
+    // Pages hold up to 250 headlines, newest first, but the provider drops
+    // some, so a full page can arrive with 229. From this many rows on,
+    // assume there may be more.
+    fullPageRows: 100,
     // A stock with a full page in under a week gets one page per week
     // instead of every headline: NVDA alone would need 180 requests.
     minStepDays: 7,
   },
   insiders: {
     historyDays: SIGNAL_HISTORY_DAYS,
-    fullPageRows: 1990, // pages hold 2,000
+    fullPageRows: 1500, // pages hold 2,000
     minStepDays: 1,
   },
 } as const;
