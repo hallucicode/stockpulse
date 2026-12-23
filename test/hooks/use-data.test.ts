@@ -3,8 +3,8 @@ import { renderHook, act, waitFor } from "@testing-library/react";
 import { useDataFetcher, executeBuy, executeSell, executeRemove } from "@/hooks/use-data";
 import { useStore } from "@/hooks/use-store";
 
-function mockResponse(json: any, ok = true) {
-  return { ok, json: async () => json };
+function mockResponse(json: any, ok = true, status = ok ? 200 : 500) {
+  return { ok, status, json: async () => json };
 }
 
 describe("useDataFetcher", () => {
@@ -31,6 +31,9 @@ describe("useDataFetcher", () => {
           mockResponse({ stocks: [{ symbol: "A" }], lastUpdated: "T" })
         );
       }
+      if (url === "/api/backtest/tier-expectancy") {
+        return Promise.resolve(mockResponse({ error: "none" }, false, 404));
+      }
       return Promise.resolve(mockResponse([{ id: "p1" }]));
     });
     global.fetch = fetchMock as any;
@@ -41,6 +44,76 @@ describe("useDataFetcher", () => {
       expect(useStore.getState().portfolio.length).toBe(1);
     });
     expect(useStore.getState().scannerLastUpdated).toBe("T");
+  });
+
+  it("fetches tier expectancy on mount and populates the store", async () => {
+    const tiersPayload = {
+      tiers: {
+        STRONG_BUY: {
+          tradeCount: 10,
+          winRate: 0.4,
+          expectancy: -47,
+          avgWin: 100,
+          avgLoss: -80,
+          totalPL: -470,
+        },
+        BUY: {
+          tradeCount: 5,
+          winRate: 0.6,
+          expectancy: 20,
+          avgWin: 80,
+          avgLoss: -40,
+          totalPL: 100,
+        },
+        HOLD: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
+        SELL: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
+        STRONG_SELL: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
+      },
+      sourceRunId: "run-xyz",
+    };
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url === "/api/scanner")
+        return Promise.resolve(mockResponse({ stocks: [] }));
+      if (url === "/api/backtest/tier-expectancy")
+        return Promise.resolve(mockResponse(tiersPayload));
+      return Promise.resolve(mockResponse([]));
+    });
+    global.fetch = fetchMock as any;
+
+    renderHook(() => useDataFetcher());
+    await waitFor(() => {
+      expect(useStore.getState().tierExpectancy).not.toBeNull();
+    });
+    const s = useStore.getState();
+    expect(s.tierExpectancy?.STRONG_BUY.expectancy).toBe(-47);
+    expect(s.tierExpectancySourceRunId).toBe("run-xyz");
+  });
+
+  it("leaves tier expectancy null when the API returns 404 (no runs yet)", async () => {
+    useStore.setState({
+      tierExpectancy: {
+        STRONG_BUY: { tradeCount: 1, winRate: 1, expectancy: 10, avgWin: 10, avgLoss: 0, totalPL: 10 },
+        BUY: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
+        HOLD: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
+        SELL: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
+        STRONG_SELL: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
+      },
+      tierExpectancySourceRunId: "stale-run",
+    });
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url === "/api/scanner")
+        return Promise.resolve(mockResponse({ stocks: [] }));
+      if (url === "/api/backtest/tier-expectancy")
+        return Promise.resolve(mockResponse({ error: "none" }, false, 404));
+      return Promise.resolve(mockResponse([]));
+    });
+    global.fetch = fetchMock as any;
+
+    renderHook(() => useDataFetcher());
+    await waitFor(() => {
+      expect(useStore.getState().tierExpectancy).toBeNull();
+    });
+    expect(useStore.getState().tierExpectancySourceRunId).toBeNull();
   });
 
   it("handles legacy array shape from scanner", async () => {
@@ -81,17 +154,26 @@ describe("useDataFetcher", () => {
     const fetchMock = vi.fn().mockImplementation((url: string) => {
       if (url === "/api/scanner")
         return Promise.resolve(mockResponse({ stocks: [] }));
+      if (url === "/api/backtest/tier-expectancy")
+        return Promise.resolve(mockResponse({ error: "none" }, false, 404));
       return Promise.resolve(mockResponse([]));
     });
     global.fetch = fetchMock as any;
 
     renderHook(() => useDataFetcher());
-    // Initial 2 fetches (scanner + portfolio)
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    // Initial 3 fetches (scanner + portfolio + tier-expectancy).
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const initialCount = fetchMock.mock.calls.length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
-    expect(fetchMock.mock.calls.length).toBeGreaterThan(2);
+    // Poll adds scanner + portfolio again but NOT tier-expectancy —
+    // that's fetched once on mount only.
+    expect(fetchMock.mock.calls.length).toBe(initialCount + 2);
+    const polledUrls = fetchMock.mock.calls
+      .slice(initialCount)
+      .map((c) => c[0]);
+    expect(polledUrls).not.toContain("/api/backtest/tier-expectancy");
   });
 });
 

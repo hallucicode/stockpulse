@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Analysis, PositionWithPL, Regime } from "@/types";
+import type { TierExpectancy } from "@/lib/tier-expectancy";
 
 export interface NewsHealth {
   lastIngestAt: string | null;
@@ -51,6 +52,17 @@ interface AppState {
   portfolioLoading: boolean;
   setPortfolio: (data: PositionWithPL[]) => void;
   setPortfolioLoading: (v: boolean) => void;
+
+  // Observed per-tier expectancy from the most-recent stored backtest.
+  // Null when there is no backtest run yet (e.g. first-time use) or when
+  // the fetch failed; consumers hide the inline evidence in that case
+  // rather than showing zero-values that would misrepresent the state.
+  tierExpectancy: TierExpectancy | null;
+  tierExpectancySourceRunId: string | null;
+  setTierExpectancy: (
+    tiers: TierExpectancy | null,
+    sourceRunId: string | null
+  ) => void;
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -85,4 +97,9 @@ export const useStore = create<AppState>((set) => ({
   portfolioLoading: true,
   setPortfolio: (data) => set({ portfolio: data, portfolioLoading: false }),
   setPortfolioLoading: (v) => set({ portfolioLoading: v }),
+
+  tierExpectancy: null,
+  tierExpectancySourceRunId: null,
+  setTierExpectancy: (tiers, sourceRunId) =>
+    set({ tierExpectancy: tiers, tierExpectancySourceRunId: sourceRunId }),
 }));
