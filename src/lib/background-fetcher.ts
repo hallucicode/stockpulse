@@ -76,11 +76,12 @@ import { registerCron, startAll, stopAll } from "./scheduler";
 import { sleep } from "./throttle";
 import type { Regime, SectorRotationInfo } from "@/types";
 import { pruneOldLogs } from "./log-persistence";
+import { advancePaperTrading } from "./paper-trading-source";
 import {
   maybeLogRecommendation,
   pruneOldRecommendations,
 } from "./recommendation-log";
-import { RECOMMENDATION_LOG_CONFIG } from "./config";
+import { PAPER_TRADING_CONFIG, RECOMMENDATION_LOG_CONFIG } from "./config";
 
 const yf = new YahooFinance();
 
@@ -533,6 +534,11 @@ function registerCrons(): void {
     run: async () => {
       await refreshUsdEurRate();
     },
+  });
+  registerCron({
+    name: "paper-trading",
+    intervalMs: PAPER_TRADING_CONFIG.checkIntervalMs,
+    run: () => advancePaperTrading(),
   });
   registerCron({
     name: "log-prune",

@@ -71,6 +71,8 @@ const PERSISTED_INFO_EVENTS: ReadonlySet<string> = new Set([
   "backtest:run.start",
   "backtest:run.done",
   "audit-log:prune.done",
+  "paper-trading:account.started",
+  "paper-trading:session.done",
   "discovery:watchlist.added",
   "notifications:skip.no-topic",
 ]);

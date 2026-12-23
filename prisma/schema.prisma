@@ -517,3 +517,56 @@ model DataQualityLog {
   @@index([symbol, resolved])
   @@index([loggedAt])
 }
+
+/// Phase 16 — pretend account that follows a strategy with no real money.
+/// One row per strategy. `lastSession` is the last trading day already
+/// processed; everything after it is still to do.
+model PaperAccount {
+  strategy        String   @id // "momentum"
+  startingCapital Float
+  cash            Float
+  lastSession     String?  // YYYY-MM-DD; null until the first plan is made
+  ordersJson      String   @default("[]") // orders planned for the next open
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+/// One pretend trade. Never deleted: this is the evidence that decides
+/// whether a strategy can be trusted. `recordedAt` is when the app wrote
+/// the row, which can be later than `entryDate` if the app was off.
+model PaperTrade {
+  id           String   @id @default(cuid())
+  strategy     String
+  symbol       String
+  status       String   // "open" | "closed"
+  entryDate    String   // YYYY-MM-DD
+  entryPrice   Float
+  shares       Float    // fractional after a split
+  stopPrice    Float
+  targetPrice  Float?   // null = no profit target
+  signalsJson  String
+  scoreAtEntry Float
+  daysHeld     Int
+  lastClose    Float
+  exitDate     String?
+  exitPrice    Float?
+  exitReason   String?  // "stop" | "target" | "time_exit"
+  pl           Float?
+  recordedAt   DateTime @default(now())
+
+  @@unique([strategy, symbol, entryDate])
+  @@index([strategy, status])
+}
+
+/// Paper account value after each trading day, next to the S&P 500 (SPY).
+model PaperEquityPoint {
+  strategy       String
+  date           String   // YYYY-MM-DD
+  cash           Float
+  equity         Float
+  openPositions  Int
+  benchmarkClose Float
+  recordedAt     DateTime @default(now())
+
+  @@id([strategy, date])
+}
