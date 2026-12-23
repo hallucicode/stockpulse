@@ -17,14 +17,15 @@
 // dependencies stay in the caller (API route or test). No I/O, no
 // clock reads.
 //
-// **What's measured in v1**: technical-only signals from analyzeStock
+// Which stocks to buy comes from a strategy (backtest-strategies.ts).
+//
+// **What the "signals" strategy measures**: technical-only signals from analyzeStock
 // (RSI / Bollinger / MACD / momentum / risk packet). Catalysts,
 // insider clusters, regime adjustment, options-IV — none of those
 // feed into the backtest because their source data isn't yet
 // reconstructable point-in-time. Those land in Phase 15.x augments.
 
-import type { Analysis, HistoricalBar } from "@/types";
-import { analyzeStock } from "./analysis";
+import type { HistoricalBar } from "@/types";
 import {
   computeAvgDollarVolume,
   computeSpread,
@@ -32,30 +33,22 @@ import {
   simulateStopTargetExit,
   type BacktestBar,
 } from "./backtest-execution";
+import {
+  DEFAULT_STRATEGY,
+  getStrategy,
+  isAboveLongTrend,
+  type BacktestFilters,
+  type EntryStrategy,
+  type StrategyId,
+} from "./backtest-strategies";
 import { BACKTEST_CONFIG } from "./config";
 import { computePositionSize } from "./position-sizing";
 import { log } from "./logger";
 
-/**
- * Filter knobs to constrain which signals turn into trades. All optional;
- * omitted = no filter at that dimension. These exist because a backtest
- * that mechanically fires every BUY signal across the entire watchlist
- * tests an indiscriminate baseline that no real trader would execute —
- * the live user curates with all four of these (plus catalysts, which
- * we can't reconstruct yet).
- */
-export interface BacktestFilters {
-  /** Only enter when compositeScore ≥ this (default = BUY threshold ≈ 15). */
-  minScore?: number;
-  /**
-   * Only consider symbols whose trailing avg dollar volume, measured on
-   * the signal day, is ≥ this. Filters out illiquid names where the
-   * modelled spread destroys any edge.
-   */
-  minAvgDollarVolume?: number;
-  /** Only enter when the risk packet's R:R ≥ this. Skips marginal setups. */
-  minRiskReward?: number;
-}
+export type { BacktestFilters, StrategyId };
+
+/** The market benchmark, also used for the market-uptrend check. */
+export const BENCHMARK_SYMBOL = "SPY";
 
 export interface BacktestParams {
   symbols: string[];
@@ -65,6 +58,8 @@ export interface BacktestParams {
   endDate: string;
   startingCapital: number;
   filters?: BacktestFilters;
+  /** Defaults to the live scanner's signals. */
+  strategy?: StrategyId;
 }
 
 export interface BacktestTrade {
@@ -74,12 +69,15 @@ export interface BacktestTrade {
   exitDate: string;
   exitPrice: number;
   shares: number;
-  exitReason: "stop" | "target" | "end_of_window";
+  exitReason: "stop" | "target" | "time_exit" | "end_of_window";
   pl: number;
   plPct: number;
   /** Technical signal labels active at entry (Analysis.signals). */
   signalsAtEntry: string[];
-  /** Composite score at entry (-100..+100). */
+  /**
+   * The strategy's ranking score at entry: the composite score
+   * (-100..+100) for signals, or the past-year gain in % for momentum.
+   */
   scoreAtEntry: number;
 }
 
@@ -102,6 +100,12 @@ export interface BacktestSummary {
   totalReturn: number;
   totalReturnPct: number;
   cashRemaining: number;
+  /**
+   * SPY's price change over the same window in %, or null without SPY
+   * data. A positive return below this one lost to simply holding an
+   * index fund.
+   */
+  benchmarkReturnPct: number | null;
 }
 
 export interface BacktestResult {
@@ -137,6 +141,8 @@ interface OpenPosition {
   scoreAtEntry: number;
   /** Most recent close seen; values the position on days without a bar. */
   lastClose: number;
+  /** Trading days with a bar since entry (0 on the entry day). */
+  daysHeld: number;
 }
 
 /** An order decided after D's close, to be filled at D+1's open. */
@@ -214,15 +220,6 @@ function buildDateIndex(
   return index;
 }
 
-const BUY_RECS = new Set<Analysis["recommendation"]>(["BUY", "STRONG BUY"]);
-
-/**
- * Tolerance for the reward:risk filter. The target is derived as exactly
- * 3× risk, but recomputing the ratio in floating point can give 2.9999…,
- * which would drop valid setups at random when the filter is set to 3.
- */
-const RISK_REWARD_EPSILON = 1e-6;
-
 /** Trailing average dollar volume for the window ending at `barIdx`. */
 function trailingDollarVolume(bars: HistoricalBar[], barIdx: number): number {
   const lookback = BACKTEST_CONFIG.avgVolumeLookbackBars;
@@ -263,42 +260,32 @@ function closePosition(
   portfolio.positions.delete(pos.symbol);
 }
 
-/**
- * Turn one symbol's Analysis into an order for tomorrow, or null when it
- * is not a buy or fails a filter.
- */
+/** The order for tomorrow if the strategy wants this symbol, else null. */
 function evaluateCandidate(
+  strategy: EntryStrategy,
   symbol: string,
   bars: HistoricalBar[],
   barIdx: number,
   filters: BacktestFilters
 ): QueuedEntry | null {
-  if (barIdx + 1 < BACKTEST_CONFIG.warmupBars) return null;
   const avgDollarVolume = trailingDollarVolume(bars, barIdx);
   if (avgDollarVolume < (filters.minAvgDollarVolume ?? 0)) return null;
+  const setup = strategy.evaluate({ symbol, bars, barIdx, filters });
+  return setup && { symbol, avgDollarVolume, ...setup };
+}
 
-  const from = Math.max(0, barIdx + 1 - BACKTEST_CONFIG.analysisLookbackBars);
-  const analysis = analyzeStock(symbol, bars.slice(from, barIdx + 1));
-  const { risk, compositeScore } = analysis;
-  if (!BUY_RECS.has(analysis.recommendation)) return null;
-  // The live scanner hides vetoed names, so they can't be traded here.
-  if (analysis.qualityVeto) return null;
-  if (!risk || risk.stop <= 0 || risk.target <= risk.entry) return null;
-  if (compositeScore < (filters.minScore ?? -Infinity)) return null;
-  if (
-    risk.riskReward <
-    (filters.minRiskReward ?? -Infinity) - RISK_REWARD_EPSILON
-  ) {
-    return null;
-  }
-  return {
-    symbol,
-    stopPrice: risk.stop,
-    targetPrice: risk.target,
-    signalsAtEntry: analysis.signals.map((s) => s.label),
-    scoreAtEntry: compositeScore,
-    avgDollarVolume,
-  };
+/** Benchmark price change across the window in %, or null without data. */
+function benchmarkReturnPct(
+  bars: HistoricalBar[],
+  startDate: string,
+  endDate: string
+): number | null {
+  const inWindow = bars.filter((b) => {
+    const date = b.date.slice(0, 10);
+    return date >= startDate && date <= endDate;
+  });
+  if (inWindow.length < 2) return null;
+  return (inWindow[inWindow.length - 1].close / inWindow[0].close - 1) * 100;
 }
 
 /** Best score first; ties go to the more liquid name, then by symbol. */
@@ -335,6 +322,20 @@ export async function runBacktest(
   const tradingDates = collectTradingDates(bars, startDate, endDate);
   const barIndexOn = (symbol: string, date: string) =>
     dateIndex.get(symbol)?.get(date);
+
+  const strategy = getStrategy(params.strategy ?? DEFAULT_STRATEGY);
+  const benchmarkBars = barsBySymbol[BENCHMARK_SYMBOL] ?? [];
+  const benchmarkIndex = buildDateIndex({ [BENCHMARK_SYMBOL]: benchmarkBars });
+  if (strategy.requiresMarketUptrend && benchmarkBars.length === 0) {
+    throw new Error(
+      `This strategy needs ${BENCHMARK_SYMBOL} price history. Backfill it on /historical first.`
+    );
+  }
+  const marketAllowsEntries = (date: string): boolean => {
+    if (!strategy.requiresMarketUptrend) return true;
+    const barIdx = benchmarkIndex.get(BENCHMARK_SYMBOL)?.get(date);
+    return barIdx !== undefined && isAboveLongTrend(benchmarkBars, barIdx);
+  };
 
   const portfolio: Portfolio = {
     cash: startingCapital,
@@ -381,6 +382,7 @@ export async function runBacktest(
         signalsAtEntry: order.signalsAtEntry,
         scoreAtEntry: order.scoreAtEntry,
         lastClose: fillPrice,
+        daysHeld: 0,
       });
     }
     queue = [];
@@ -394,30 +396,45 @@ export async function runBacktest(
       const barIdx = barIndexOn(pos.symbol, date);
       if (barIdx === undefined) continue; // no bar today (halt/delisting)
       const bar = bars[pos.symbol][barIdx];
+      const spreadPct = computeSpread(
+        trailingDollarVolume(bars[pos.symbol], barIdx)
+      );
       const exit = simulateStopTargetExit({
         bar: toBacktestBar(bar),
         stopPrice: pos.stopPrice,
         targetPrice: pos.targetPrice,
-        spreadPct: computeSpread(trailingDollarVolume(bars[pos.symbol], barIdx)),
+        spreadPct,
       });
       if (exit.reason && exit.price !== null) {
         closePosition(portfolio, pos, date, exit.price, exit.reason);
-      } else {
-        pos.lastClose = bar.close;
+        continue;
       }
+      if (strategy.maxHoldDays !== null && pos.daysHeld >= strategy.maxHoldDays) {
+        const price = bar.close * (1 - spreadPct / 2);
+        closePosition(portfolio, pos, date, price, "time_exit");
+        continue;
+      }
+      pos.lastClose = bar.close;
+      pos.daysHeld += 1;
     }
   };
 
   const queueCandidates = (date: string): void => {
     const freeSlots =
       BACKTEST_CONFIG.maxOpenPositions - portfolio.positions.size;
-    if (freeSlots <= 0) return;
+    if (freeSlots <= 0 || !marketAllowsEntries(date)) return;
     const candidates: QueuedEntry[] = [];
     for (const symbol of symbols) {
       if (portfolio.positions.has(symbol)) continue;
       const barIdx = barIndexOn(symbol, date);
       if (barIdx === undefined) continue;
-      const order = evaluateCandidate(symbol, bars[symbol], barIdx, filters);
+      const order = evaluateCandidate(
+        strategy,
+        symbol,
+        bars[symbol],
+        barIdx,
+        filters
+      );
       if (order) candidates.push(order);
     }
     queue = candidates.sort(byPriority).slice(0, freeSlots);
@@ -458,7 +475,12 @@ export async function runBacktest(
     params,
     trades: portfolio.trades,
     equityCurve,
-    summary: summarise(params, bars, portfolio),
+    summary: summarise(
+      params,
+      bars,
+      portfolio,
+      benchmarkReturnPct(benchmarkBars, startDate, endDate)
+    ),
   };
 }
 
@@ -480,7 +502,8 @@ async function reportProgress(
 function summarise(
   params: BacktestParams,
   bars: Record<string, HistoricalBar[]>,
-  { cash, trades }: Portfolio
+  { cash, trades }: Portfolio,
+  benchmark: number | null
 ): BacktestSummary {
   const { symbols, startingCapital } = params;
   return {
@@ -496,5 +519,6 @@ function summarise(
     totalReturn: cash - startingCapital,
     totalReturnPct: ((cash - startingCapital) / startingCapital) * 100,
     cashRemaining: cash,
+    benchmarkReturnPct: benchmark,
   };
 }

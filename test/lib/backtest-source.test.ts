@@ -158,6 +158,24 @@ describe("runAndPersistBacktest", () => {
     );
   });
 
+  it("records the strategy and always loads the S&P 500 benchmark", async () => {
+    const base = {
+      startDate: "2026-01-01",
+      endDate: "2026-01-31",
+      startingCapital: 50_000,
+      symbols: ["AAA"],
+    };
+    await runAndPersistBacktest({ ...base, strategy: "momentum" });
+    await runAndPersistBacktest(base);
+    const [params, bars] = runBacktestMock.mock.calls[0];
+    expect(params.symbols).toEqual(["AAA"]);
+    expect(Object.keys(bars)).toEqual(["AAA", "SPY"]);
+    const stored = dbMock.backtestRun.create.mock.calls.map(
+      ([arg]) => JSON.parse(arg.data.paramsJson).strategy
+    );
+    expect(stored).toEqual(["momentum", "signals"]);
+  });
+
   it("forwards onProgress to the underlying runBacktest", async () => {
     const cb = vi.fn();
     await runAndPersistBacktest(

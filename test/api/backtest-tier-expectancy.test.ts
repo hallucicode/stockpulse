@@ -107,7 +107,11 @@ describe("GET /api/backtest/tier-expectancy", () => {
     // Most-recent run, and only one made with the current simulator
     // rules: older runs used different fills and aren't comparable.
     expect(dbMock.backtestRun.findFirst).toHaveBeenCalledWith({
-      where: { paramsJson: { contains: '"engineVersion":2' } },
+      where: {
+        paramsJson: { contains: '"engineVersion":2' },
+        // Momentum runs don't trade on the scanner's labels.
+        NOT: { paramsJson: { contains: '"strategy":"momentum"' } },
+      },
       orderBy: { startedAt: "desc" },
     });
   });

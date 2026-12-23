@@ -98,6 +98,38 @@ describe("BacktestPage", () => {
     });
   });
 
+  it("momentum hides the score filters, posts the strategy and shows the S&P 500", async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(
+      ndjsonStreamResponse([
+        {
+          kind: "done",
+          runId: "r0",
+          result: {
+            ...FULL_RESULT,
+            summary: { ...FULL_RESULT.summary, benchmarkReturnPct: -3.5 },
+          },
+        },
+      ])
+    );
+    global.fetch = fetchSpy as unknown as typeof fetch;
+    render(<BacktestPage />);
+    fireEvent.change(screen.getByLabelText(/Strategy/), {
+      target: { value: "momentum" },
+    });
+    expect(screen.queryByText(/Min composite score/)).toBeNull();
+    expect(screen.queryByText(/Min R:R/)).toBeNull();
+    expect(screen.getByText(/The scanner does not use this/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Run backtest"));
+    await waitFor(() =>
+      expect(screen.getByText(/S&P 500: -3\.50%/)).toBeInTheDocument()
+    );
+    const init = fetchSpy.mock.calls[0][1] as RequestInit;
+    const body = JSON.parse(init.body as string);
+    expect(body.strategy).toBe("momentum");
+    expect(body.filters).toEqual({ minAvgDollarVolume: 20_000_000 });
+  });
+
   it("clicking Run streams progress then renders summary card + trade table", async () => {
     global.fetch = vi.fn().mockResolvedValue(
       ndjsonStreamResponse([

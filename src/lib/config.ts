@@ -779,6 +779,18 @@ export const BACKTEST_CONFIG: BacktestConfig = {
   engineVersion: 2,
 } as const;
 
+// ─── Momentum backtest strategy ───
+// Textbook 12-1 momentum settings, fixed before testing and not tuned to
+// this dataset. Changing them to improve a backtest would be overfitting:
+// validate any change on a period that was not used to choose it.
+export const MOMENTUM_STRATEGY_CONFIG = {
+  lookbackBars: 252, // one trading year
+  skipBars: 21, // ignore the latest month
+  trendBars: 200, // stock and market must be above this average
+  atrStopMultiple: 3, // stop = price − 3 × ATR
+  maxHoldDays: 20, // sell after about one month
+} as const;
+
 // ─── Background fetcher tuning ───
 export const FETCHER_CONFIG = {
   batchSize: 10,
