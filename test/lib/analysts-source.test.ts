@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { SIGNAL_HISTORY_DAYS } from "@/lib/config";
 
 vi.mock("@/lib/config", async () => {
   const real: any = await vi.importActual("@/lib/config");
@@ -69,6 +70,10 @@ describe("refreshAllAnalysts", () => {
     expect(r.succeeded).toBe(2);
     expect(yfMock.quoteSummary).toHaveBeenCalledTimes(2);
     expect(dbMock.analystAction.upsert).toHaveBeenCalledTimes(2);
+    // Backtests need years of history: only rows past that may go.
+    const { where } = dbMock.analystAction.deleteMany.mock.calls[0][0];
+    const ageDays = (Date.now() - where.publishedAt.lt.getTime()) / 86_400_000;
+    expect(ageDays).toBeCloseTo(SIGNAL_HISTORY_DAYS, 0);
   });
 
   it("treats yahoo errors as errored (no rate-limit / forbidden special cases)", async () => {

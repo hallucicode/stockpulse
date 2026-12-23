@@ -159,6 +159,13 @@ export const RISK_CONFIG = {
   maxSectorPct: 0.25, // cap any sector at 25%
 } as const;
 
+/**
+ * How long news, insider trades and analyst ratings are kept. Backtests
+ * need them to know what was known on a past day, and stored prices go
+ * back five years. All three together take about 0.5 GB per year.
+ */
+export const SIGNAL_HISTORY_DAYS = 5 * 365;
+
 // ─── News + diagnosis (Phase 4) ───
 //
 // Finnhub `/company-news` ingestion + keyword-based diagnosis. Everything

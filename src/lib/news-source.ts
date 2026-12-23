@@ -16,7 +16,7 @@
 import { createHash } from "node:crypto";
 import { db } from "./db";
 import { log } from "./logger";
-import { NEWS_CONFIG } from "./config";
+import { NEWS_CONFIG, SIGNAL_HISTORY_DAYS } from "./config";
 import { diagnoseFromNews } from "./diagnosis";
 import { finnhubFetch, getFinnhubKey } from "./finnhub";
 import { serialThrottle, type ThrottleStepResult } from "./throttle";
@@ -124,14 +124,12 @@ async function persistNews(
     }
   }
 
-  // Trim older rows so the table stays small.
-  const cutoff = new Date(
-    Date.now() - NEWS_CONFIG.lookbackDays * 86_400_000
-  );
+  // Keep years, not weeks: backtests need to know what was known on a past
+  // day. Readers apply their own, much shorter window.
+  const cutoff = new Date(Date.now() - SIGNAL_HISTORY_DAYS * 86_400_000);
   await db.newsItem.deleteMany({
     where: { symbol, publishedAt: { lt: cutoff } },
   });
-
   return upserted;
 }
 
