@@ -36,7 +36,18 @@ export const INDICATOR_CONFIG = {
   volumeSpikeWindow: 20, // lookback for avg-volume comparison
   volumeSpikeMultiple: 2, // last vol > avg × this triggers spike
   capitulationDayDrop: -3, // % day drop required alongside volume spike
+  volatilityWindow: 40, // bars averaged for the "Most Volatile" sort
 } as const;
+
+/**
+ * Calendar days of prices to download before calling analyzeStock.
+ *
+ * Calendar days, not trading days: the scanner used to ask for 60, which
+ * is only about 41 bars. SMA50 needs 50, so the moving-average signals
+ * could never fire. 380 days is about 260 bars, the same history the
+ * backtest feeds to analyzeStock, so both see the same signals.
+ */
+export const ANALYSIS_HISTORY_DAYS = 380;
 
 // ─── Score weights for analyzeStock ───
 // Positive = bullish push, negative = bearish push.
@@ -787,7 +798,6 @@ export const FETCHER_CONFIG = {
   refreshIntervalMs: 5 * 60 * 1000,
   discoveryIntervalMs: 30 * 60 * 1000,
   trendingFetchCount: 30,
-  historyDaysForRefresh: 60,
   minHistoryBars: 5,
   progressLogEveryNBatches: 10,
 } as const;

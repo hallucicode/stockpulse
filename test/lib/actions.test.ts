@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ANALYSIS_HISTORY_DAYS } from "@/lib/config";
 
 const dbMock: any = {
   watchlistStock: {
@@ -137,6 +138,10 @@ describe("actions", () => {
     expect(r.length).toBe(2);
     expect(r[0].pl).toBe((110 - 100) * 10);
     expect(r[0].sellSignal?.urgency).toBe("high");
+    expect(marketMock.getHistory).toHaveBeenCalledWith(
+      "AAA",
+      ANALYSIS_HISTORY_DAYS
+    );
     expect(r[1].currentPrice).toBe(50); // fallback to buyPrice
     expect(r[1].sellSignal).toBeUndefined();
   });
