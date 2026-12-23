@@ -8,7 +8,7 @@
 //
 //   - Bid-ask spread (modelled from avg dollar volume — Yahoo doesn't
 //     serve bid/ask)
-//   - Entry slippage (market order takes the worst price in the bar)
+//   - Entry fills (market order placed overnight fills at the next open)
 //   - Stop-fill realism (stops fill at the worse of trigger or open;
 //     gaps through the stop fill at the gap-open price)
 //
@@ -87,16 +87,18 @@ export interface EntryFillInput {
 /**
  * Simulate a market BUY fill on the next bar.
  *
- * The trade hits the offer side, paying:
- *   - The worst price within the bar's range (= the bar high) as a
- *     proxy for "market order during a moment of strength";
- *   - Plus half the modelled spread on top.
+ * The signal is computed after D's close and the order is placed
+ * overnight, so it fills at D+1's **open**, paying half the modelled
+ * spread to hit the offer.
  *
- * Returns the actual fill price (always > 0 for sane input).
+ * An earlier version filled at the bar's HIGH as a "worst case". That is
+ * not a realistic cost: it charged roughly 2% per entry (about 70% of the
+ * whole reported loss on the Jul 2025 - Jul 2026 run) and no real market
+ * order placed before the open systematically buys the top tick.
  */
 export function simulateMarketBuyFill(input: EntryFillInput): number {
   const { bar, spreadPct } = input;
-  return bar.high * (1 + spreadPct / 2);
+  return bar.open * (1 + spreadPct / 2);
 }
 
 export type ExitReason = "stop" | "target" | null;
@@ -126,8 +128,10 @@ export interface ExitFillResult {
  *   2. **Intraday stop hit** — low ≤ stop → fill at the stop price.
  *      (Assumes the stop is a stop-market with a tight fill; reality
  *      is slightly worse but harder to model without level-2 data.)
- *   3. **Target hit** — high ≥ target → fill at the target price.
- *   4. **Otherwise** — position stays open.
+ *   3. **Gap-up through target** — open ≥ target → a resting limit sell
+ *      fills at the (better) open price.
+ *   4. **Target hit** — high ≥ target → fill at the target price.
+ *   5. **Otherwise** — position stays open.
  *
  * The stop check beats the target check when both look possible in
  * the same bar. That's the **conservative** assumption for backtest
@@ -155,10 +159,10 @@ export function simulateStopTargetExit(input: ExitFillInput): ExitFillResult {
     };
   }
 
-  // 3. Target hit.
+  // 3 + 4. Target hit; a gap above it fills at the open.
   if (bar.high >= targetPrice) {
     return {
-      price: targetPrice * (1 - spreadPct / 2),
+      price: Math.max(bar.open, targetPrice) * (1 - spreadPct / 2),
       reason: "target",
     };
   }

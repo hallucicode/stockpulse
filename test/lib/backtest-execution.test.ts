@@ -84,19 +84,19 @@ describe("computeAvgDollarVolume", () => {
 });
 
 describe("simulateMarketBuyFill", () => {
-  it("fills at bar.high plus half-spread", () => {
+  it("fills at the open plus half-spread", () => {
     const fill = simulateMarketBuyFill({
       bar: bar(100, 105, 99, 102),
       spreadPct: 0.002, // 20 bps
     });
-    // 105 × (1 + 0.001) = 105.105
-    expect(fill).toBeCloseTo(105.105, 6);
+    // 100 × (1 + 0.001) = 100.1. The day's high (105) is irrelevant.
+    expect(fill).toBeCloseTo(100.1, 6);
   });
 
-  it("equals bar.high when spread is zero (sanity check)", () => {
+  it("equals the open when spread is zero (sanity check)", () => {
     expect(
       simulateMarketBuyFill({ bar: bar(100, 110, 90, 105), spreadPct: 0 })
-    ).toBe(110);
+    ).toBe(100);
   });
 });
 
@@ -134,6 +134,17 @@ describe("simulateStopTargetExit", () => {
     });
     expect(r.reason).toBe("target");
     expect(r.price).toBe(110);
+  });
+
+  it("gap-up through target → fills at the better open price, reason=target", () => {
+    const r = simulateStopTargetExit({
+      bar: bar(120, 125, 118, 121),
+      stopPrice: 95,
+      targetPrice: 110,
+      spreadPct: 0,
+    });
+    expect(r.reason).toBe("target");
+    expect(r.price).toBe(120);
   });
 
   it("both stop and target reachable in same bar → stop wins (conservative)", () => {

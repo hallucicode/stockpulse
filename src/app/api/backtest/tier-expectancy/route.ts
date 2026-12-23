@@ -2,16 +2,16 @@
 //
 // This feeds the evidence banner at the top of the scanner, which gives the
 // user honest evidence of how recommendations at each tier have historically
-// performed. Reading the latest run (rather
-// than a hard-coded number) means the display updates automatically the
-// next time a fresh backtest is stored.
+// performed. Reading the latest run (rather than a hard-coded number) means
+// the display updates the next time a backtest is stored. Runs made with
+// older simulator rules are ignored.
 //
-// Empty DB (no runs yet) is not an error condition — the front-end simply
-// hides the parenthetical. So we return 404 for "no data" and 500 only
+// Having no such run is not an error condition — the front-end simply
+// hides the banner. So we return 404 for "no data" and 500 only
 // for parse/DB failures.
 
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { findLatestComparableRun } from "@/lib/backtest-source";
 import { groupTradesByTier } from "@/lib/tier-expectancy";
 import type { BacktestResult } from "@/lib/backtest";
 import { log } from "@/lib/logger";
@@ -20,9 +20,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const row = await db.backtestRun.findFirst({
-      orderBy: { startedAt: "desc" },
-    });
+    const row = await findLatestComparableRun();
     if (!row) {
       return NextResponse.json(
         { error: "No backtest runs stored yet" },

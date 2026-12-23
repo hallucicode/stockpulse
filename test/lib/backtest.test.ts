@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import { runBacktest } from "@/lib/backtest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { isTradableSymbol, runBacktest } from "@/lib/backtest";
 import type { HistoricalBar } from "@/types";
 import * as analysisModule from "@/lib/analysis";
 
@@ -133,8 +133,8 @@ describe("runBacktest", () => {
     expect(maxBarIndexEverSeen).toBeLessThanOrEqual(series.length - 1);
     // Sanity: the spy was actually called multiple times.
     expect(spy.mock.calls.length).toBeGreaterThan(0);
-    // Sanity: the LAST slice equals the full series (final day).
-    expect(lastSliceLength).toBe(series.length);
+    // The final day is never analysed: there is no next day to buy on.
+    expect(lastSliceLength).toBe(series.length - 1);
     spy.mockRestore();
   });
 
@@ -211,10 +211,9 @@ describe("runBacktest", () => {
     expect(trade.symbol).toBe("AAA");
     expect(trade.scoreAtEntry).toBe(80);
     expect(trade.signalsAtEntry).toContain("RSI Oversold");
-    // bar[61].open = (100 + 0.2*61) - 0.5 = 111.7. With spread the
-    // fill should be slightly above bar.high (112.7).
-    expect(trade.entryPrice).toBeGreaterThan(112);
-    expect(trade.entryPrice).toBeLessThan(114);
+    // bar[61].open = (100 + 0.2*61) - 0.5 = 111.7, plus half the spread.
+    expect(trade.entryPrice).toBeGreaterThan(111.7);
+    expect(trade.entryPrice).toBeLessThan(111.8);
     // Exit must happen at target (~120) or end_of_window.
     expect(["target", "end_of_window"]).toContain(trade.exitReason);
     expect(trade.pl).toBeGreaterThan(0); // profitable trade
@@ -416,147 +415,6 @@ describe("runBacktest", () => {
 
     expect(result.trades.length).toBe(1);
     expect(result.trades[0].exitReason).toBe("end_of_window");
-  });
-
-  describe("no same-bar entry+exit (Phase 15b.2 bug fix)", () => {
-    it("a position opened on day D is NEVER closed on day D, even when D's bar would pierce the stop", async () => {
-      // Setup: signal fires on day 60. Day 61 (entry day) has a bar
-      // with a low BELOW the stop price — pre-fix, this would close
-      // the position the same day it opened with a manufactured loss.
-      // Post-fix: position stays open until day 62, where the bar can
-      // legitimately trigger the stop.
-      let signaled = false;
-      const spy = vi.spyOn(analysisModule, "analyzeStock").mockImplementation(
-        (symbol, history) => {
-          const shouldSignal = !signaled && history.length === 60;
-          if (shouldSignal) signaled = true;
-          return {
-            symbol,
-            price: history[history.length - 1].close,
-            rsi: 25,
-            sma20: 100,
-            sma50: 100,
-            bollingerUpper: 110,
-            bollingerLower: 90,
-            bollingerMid: 100,
-            macdLine: 1,
-            macdSignal: 0,
-            macdHistogram: 1,
-            dayChange: -2,
-            weekChange: -5,
-            monthChange: -10,
-            avgDailyVolatility: 1,
-            compositeScore: shouldSignal ? 80 : 0,
-            recommendation: shouldSignal ? "STRONG BUY" : "HOLD",
-            signals: [],
-            risk: shouldSignal
-              ? {
-                  atr: 2,
-                  entry: history[history.length - 1].close,
-                  stop: 100, // very wide stop to keep the trade alive past D+1
-                  stopMethod: "atr",
-                  target: 9999, // unreachable target
-                  riskReward: 3,
-                }
-              : undefined,
-          };
-        }
-      );
-
-      // Build a 100-bar series where bar 60 (entry day) has a HIGH
-      // and a LOW with low > 100, so the wide stop=100 is not pierced.
-      // Then end-of-window closes the position on the last bar.
-      const startMs = Date.UTC(2026, 0, 5);
-      const series: HistoricalBar[] = Array.from({ length: 100 }, (_, i) => ({
-        date:
-          new Date(startMs + i * 24 * 60 * 60 * 1000)
-            .toISOString()
-            .slice(0, 10) + "T00:00:00.000Z",
-        open: 110,
-        high: 115, // never below stop=100
-        low: 105, // never below stop=100
-        close: 112,
-        volume: 2_000_000,
-      }));
-
-      const result = await runBacktest(
-        {
-          symbols: ["AAA"],
-          startDate: "2026-01-05",
-          endDate: "2026-04-15",
-          startingCapital: 50_000,
-        },
-        { AAA: series }
-      );
-
-      expect(result.trades.length).toBe(1);
-      // The KEY invariant: entry and exit happen on DIFFERENT bars.
-      // entryDate is bar 60 (signal day + 1 → bar index 60 in zero-indexed
-      // terms; the simulator queues the entry on signal day and fills the
-      // next day). Whether exit is target / stop / end-of-window, it must
-      // be a later date than entry.
-      expect(result.trades[0].entryDate).not.toBe(result.trades[0].exitDate);
-      spy.mockRestore();
-    });
-
-    it("the synthetic E2E from earlier still yields a target-hit trade after the loop swap", async () => {
-      // Sanity regression — same setup as the original E2E test, just
-      // confirming the loop swap didn't break the target-hit path.
-      let signaled = false;
-      const spy = vi.spyOn(analysisModule, "analyzeStock").mockImplementation(
-        (symbol, history) => {
-          const shouldSignal = !signaled && history.length === 60;
-          if (shouldSignal) signaled = true;
-          return {
-            symbol,
-            price: history[history.length - 1].close,
-            rsi: 25,
-            sma20: 100,
-            sma50: 100,
-            bollingerUpper: 110,
-            bollingerLower: 90,
-            bollingerMid: 100,
-            macdLine: 1,
-            macdSignal: 0,
-            macdHistogram: 1,
-            dayChange: -2,
-            weekChange: -5,
-            monthChange: -10,
-            avgDailyVolatility: 1,
-            compositeScore: shouldSignal ? 80 : 0,
-            recommendation: shouldSignal ? "STRONG BUY" : "HOLD",
-            signals: [],
-            risk: shouldSignal
-              ? {
-                  atr: 2,
-                  entry: history[history.length - 1].close,
-                  stop: 99,
-                  stopMethod: "atr",
-                  target: 120,
-                  riskReward: 3,
-                }
-              : undefined,
-          };
-        }
-      );
-
-      const series = rampSeries(100, 100, 0.2);
-      const result = await runBacktest(
-        {
-          symbols: ["AAA"],
-          startDate: "2026-01-05",
-          endDate: "2026-04-15",
-          startingCapital: 50_000,
-        },
-        { AAA: series }
-      );
-
-      expect(result.trades.length).toBe(1);
-      expect(result.trades[0].pl).toBeGreaterThan(0); // still profitable
-      // Entry and exit on different days (no same-bar round-trip).
-      expect(result.trades[0].entryDate).not.toBe(result.trades[0].exitDate);
-      spy.mockRestore();
-    });
   });
 
   describe("filters (Phase 15b.1)", () => {
@@ -814,6 +672,204 @@ describe("runBacktest", () => {
       expect(result.trades[0].entryPrice).toBeGreaterThan(95);
       expect(result.trades[0].entryPrice).toBeLessThan(110);
       spy.mockRestore();
+    });
+  });
+
+  describe("execution rules (engine v2)", () => {
+    interface Signal {
+      score?: number;
+      stop: number;
+      target: number;
+      veto?: boolean;
+      riskReward?: number;
+    }
+    /** STRONG BUY for `symbol` on the listed bar counts, HOLD otherwise. */
+    const signalOn = (
+      signals: Record<string, Signal>,
+      onLengths: number[] = [60]
+    ) =>
+      vi
+        .spyOn(analysisModule, "analyzeStock")
+        .mockImplementation((symbol, history) => {
+          const sig = onLengths.includes(history.length)
+            ? signals[symbol]
+            : undefined;
+          const price = history[history.length - 1].close;
+          return {
+            symbol,
+            price,
+            rsi: 25,
+            sma20: 100,
+            sma50: 100,
+            bollingerUpper: 110,
+            bollingerLower: 90,
+            bollingerMid: 100,
+            macdLine: 1,
+            macdSignal: 0,
+            macdHistogram: 1,
+            dayChange: 0,
+            weekChange: 0,
+            monthChange: 0,
+            avgDailyVolatility: 1,
+            compositeScore: sig ? (sig.score ?? 80) : 0,
+            recommendation: sig ? "STRONG BUY" : "HOLD",
+            signals: [],
+            qualityVeto: sig?.veto
+              ? { reason: "illiquid", detail: "" }
+              : undefined,
+            risk: sig
+              ? {
+                  atr: 2,
+                  entry: price,
+                  stop: sig.stop,
+                  stopMethod: "atr",
+                  target: sig.target,
+                  riskReward: sig.riskReward ?? 3,
+                }
+              : undefined,
+          };
+        });
+    const run = (
+      barsBySymbol: Record<string, HistoricalBar[]>,
+      filters = {}
+    ) =>
+      runBacktest(
+        {
+          symbols: Object.keys(barsBySymbol),
+          startDate: "2026-01-05",
+          endDate: "2026-04-15",
+          startingCapital: 50_000,
+          filters,
+        },
+        barsBySymbol
+      );
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it("buys at the next day's open, not at its high", async () => {
+      signalOn({ AAA: { stop: 95, target: 9999 } });
+      const series = rampSeries(100, 100, 0);
+      series[60] = { ...series[60], open: 101, high: 140, low: 100, close: 102 };
+      const { trades } = await run({ AAA: series });
+      expect(trades[0].entryPrice).toBeCloseTo(101 * 1.00025, 4);
+    });
+
+    it("stops a position out on its entry day when the low breaks the stop", async () => {
+      // Filled at the open, so the rest of that day's range comes after
+      // the entry. Ignoring it would hide real losses.
+      signalOn({ AAA: { stop: 95, target: 110 } });
+      const series = rampSeries(100, 100, 0);
+      series[60] = { ...series[60], open: 100, high: 101, low: 94, close: 99 };
+      const { trades } = await run({ AAA: series });
+      expect(trades).toHaveLength(1);
+      expect(trades[0].exitReason).toBe("stop");
+      expect(trades[0].exitDate).toBe(trades[0].entryDate);
+      expect(trades[0].pl).toBeLessThan(0);
+    });
+
+    it("fills free slots with the best scores, whatever the list order", async () => {
+      const signals: Record<string, Signal> = {};
+      const bars: Record<string, HistoricalBar[]> = {};
+      for (let i = 0; i < 15; i++) {
+        const symbol = `S${String(i).padStart(2, "0")}`;
+        signals[symbol] = { score: 40 + i, stop: 90, target: 9999 };
+        bars[symbol] = rampSeries(100, 100, 0);
+      }
+      signalOn(signals);
+      const { trades } = await run(bars);
+      // Ten slots: the ten highest scores are S05..S14.
+      expect(trades.map((t) => t.symbol).sort()).toEqual(
+        Object.keys(bars).slice(5)
+      );
+    });
+
+    it("sizes simultaneous entries from equity, so all get the same size", async () => {
+      signalOn({
+        AAA: { stop: 99, target: 9999 },
+        BBB: { stop: 99, target: 9999 },
+      });
+      const { trades } = await run({
+        AAA: rampSeries(100, 100, 0.01),
+        BBB: rampSeries(100, 100, 0.01),
+      });
+      expect(trades).toHaveLength(2);
+      expect(trades[0].shares).toBe(trades[1].shares);
+    });
+
+    it("values a position without a bar on the last day at its last close", async () => {
+      // AAA stops trading early; BBB keeps the calendar going.
+      signalOn({ AAA: { stop: 50, target: 9999 } });
+      const halted = rampSeries(80, 100, 1);
+      const { trades, equityCurve, summary } = await run({
+        AAA: halted,
+        BBB: rampSeries(100, 100, 0),
+      });
+      expect(trades[0].exitReason).toBe("end_of_window");
+      expect(trades[0].exitPrice).toBe(halted[79].close);
+      expect(trades[0].pl).toBeGreaterThan(0);
+      expect(equityCurve[equityCurve.length - 1].equity).toBeCloseTo(
+        summary.endingCapital,
+        6
+      );
+    });
+
+    it("ignores vetoed names, which the live scanner hides", async () => {
+      signalOn({ AAA: { stop: 95, target: 110, veto: true } });
+      const { trades } = await run({ AAA: rampSeries(100, 100, 0) });
+      expect(trades).toEqual([]);
+    });
+
+    it("skips indexes, futures and currencies and their extra trading days", async () => {
+      expect(["AAPL", "BRK.B", "^GSPC", "ES=F"].map(isTradableSymbol)).toEqual([
+        true,
+        true,
+        false,
+        false,
+      ]);
+      signalOn({ "ES=F": { stop: 95, target: 110 } });
+      const { trades, equityCurve } = await run({
+        AAA: rampSeries(70, 100, 0),
+        "ES=F": rampSeries(100, 100, 0),
+      });
+      expect(trades).toEqual([]);
+      expect(equityCurve).toHaveLength(70);
+    });
+
+    it("measures the volume filter on the signal day, not over the future", async () => {
+      signalOn({ AAA: { stop: 95, target: 110 } });
+      const series = rampSeries(100, 100, 0, 1_000).map((b, i) =>
+        i > 60 ? { ...b, volume: 50_000_000 } : b
+      );
+      const { trades } = await run(
+        { AAA: series },
+        { minAvgDollarVolume: 20_000_000 }
+      );
+      expect(trades).toEqual([]);
+    });
+
+    it("does not drop a 3:1 setup because of floating-point rounding", async () => {
+      signalOn({ AAA: { stop: 95, target: 115, riskReward: 2.9999999996 } });
+      const { trades } = await run(
+        { AAA: rampSeries(100, 100, 0) },
+        { minRiskReward: 3 }
+      );
+      expect(trades).toHaveLength(1);
+    });
+
+    it("never uses future data: rewriting later bars leaves earlier trades alone", async () => {
+      const lengths = [55, 60, 65, 70];
+      signalOn({ AAA: { stop: 99.2, target: 100.4 } }, lengths);
+      const original = rampSeries(100, 100, 0);
+      const cutoff = original[75].date;
+      const rewritten = original.map((b, i) =>
+        i > 75 ? { ...b, open: 1, high: 2, low: 0.5, close: 1, volume: 1 } : b
+      );
+      const before = (t: { exitDate: string }) =>
+        t.exitDate <= cutoff.slice(0, 10);
+      const a = (await run({ AAA: original })).trades.filter(before);
+      const b = (await run({ AAA: rewritten })).trades.filter(before);
+      expect(a.length).toBeGreaterThan(0);
+      expect(b).toEqual(a);
     });
   });
 });

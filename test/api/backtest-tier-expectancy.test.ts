@@ -104,8 +104,10 @@ describe("GET /api/backtest/tier-expectancy", () => {
     // Untouched tiers stay at zero.
     expect(body.tiers.HOLD.tradeCount).toBe(0);
 
-    // Confirms we asked for the most-recent run.
+    // Most-recent run, and only one made with the current simulator
+    // rules: older runs used different fills and aren't comparable.
     expect(dbMock.backtestRun.findFirst).toHaveBeenCalledWith({
+      where: { paramsJson: { contains: '"engineVersion":2' } },
       orderBy: { startedAt: "desc" },
     });
   });

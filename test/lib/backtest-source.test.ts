@@ -30,6 +30,7 @@ import {
   runAndPersistBacktest,
   listBacktestRuns,
 } from "@/lib/backtest-source";
+import { BACKTEST_CONFIG } from "@/lib/config";
 
 const FAKE_RESULT = {
   params: {
@@ -141,6 +142,19 @@ describe("runAndPersistBacktest", () => {
           resultJson: expect.any(String),
         }),
       })
+    );
+  });
+
+  it("stores the simulator version with the run so old results can be told apart", async () => {
+    await runAndPersistBacktest({
+      startDate: "2026-01-01",
+      endDate: "2026-01-31",
+      startingCapital: 50_000,
+      symbols: ["AAA"],
+    });
+    const { data } = dbMock.backtestRun.create.mock.calls[0][0];
+    expect(JSON.parse(data.paramsJson).engineVersion).toBe(
+      BACKTEST_CONFIG.engineVersion
     );
   });
 
