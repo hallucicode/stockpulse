@@ -92,6 +92,9 @@ Phases 0 through 13 have shipped (plus the 9.5 / 11.x sub-phases for ESLint, vit
 - Phase 15b — Backtest: walk-forward simulator + minimal UI
 - Phase 15b.1 — Backtest: signal filters
 - Phase 15b.2 — Backtest: same-bar entry+exit bug fix
+- Phase 15b.3 — Backtest: realistic fills, ranking and sizing
+- Phase 15c — Backtest: metrics, per-signal attribution, weight tuner
+- Phase 15c.1 — UI honesty: backtest evidence banner on the scanner
 
 Each carries a "Deferred" sub-section — those deferrals are either folded into the relevant upcoming phase below or live in the "Unscheduled — open backlog" section at the bottom of this file.
 
@@ -386,8 +389,7 @@ Per the "default to skepticism" principle in the Guiding Principles section:
 - **S&P 500 universe support for backtest** — `--symbol-set sp500` for sanity-checking generalisation beyond our watchlist.
 - **Halt detection in backtest execution model** — Yahoo doesn't tag halts cleanly; needs a paid intraday data source. Documented limitation of v1.
 - **Splits / dividends corporate-action handling** — Phase 15a captures `adjClose` but doesn't apply it during simulation; v1 trades raw close prices. Inaccurate for stocks with splits in the window.
-- **UI honesty — expectancy on the trade card** *(new after Phase 15c)*. The 15c iteration loop proved the technical-only STRONG BUY has -$47/trade expectancy (24% win rate). Even after 15.x adds catalysts, some setups will still be net-negative. Show the observed expectancy inline: `STRONG BUY (avg expectancy -$47/trade, win rate 24%)`. Users see the raw signal quality and know to curate hard. ~0.5 day. Cheap immediate protection against silent harm.
-- **Phase 15.x — Historical catalyst / regime / insider reconstruction** *(new after Phase 15c)*. The 15c attribution + tuning attempt confirmed the technical-only strategy is fundamentally noise (partial-attribution collinearity — one-shot weight tuning made backtest worse: -21% → -41%). Fixing requires genuinely-orthogonal signals in the composite score. Reconstruct historical earnings dates, insider transactions, regime states so the backtest measures the *full* live strategy. Multi-day investment; the *right* answer to make the backtest meaningfully positive.
+- **Phase 15.x — Historical catalyst / regime / insider reconstruction** *(new after Phase 15c)*. **Read Phase 15b.3 in `DONE.md` first:** the return figures quoted here (-21% → -41%) came from a simulator that overstated losses. The need for better signals still stands. The 15c attribution + tuning attempt confirmed the technical-only strategy is fundamentally noise (partial-attribution collinearity — one-shot weight tuning made backtest worse: -21% → -41%). Fixing requires genuinely-orthogonal signals in the composite score. Reconstruct historical earnings dates, insider transactions, regime states so the backtest measures the *full* live strategy. Multi-day investment; the *right* answer to make the backtest meaningfully positive.
 
 ### Infrastructure (further out)
 - Sentry / Datadog for production error tracking + per-API latency.
@@ -410,7 +412,7 @@ Per the "default to skepticism" principle in the Guiding Principles section:
 
 ## Total timeline
 
-**Done so far:** ~54 days of build time across Phases 0–14 + 15a + 15b + 15b.1 + 15b.2 + 15c. Per-phase effort breakdowns live in [`DONE.md`](./DONE.md).
+**Done so far:** ~55 days of build time across Phases 0–14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15c + 15c.1. Per-phase effort breakdowns live in [`DONE.md`](./DONE.md).
 
 ### 🚧 Remaining (priority order)
 
