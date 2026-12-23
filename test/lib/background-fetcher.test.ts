@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { ANALYSIS_HISTORY_DAYS } from "@/lib/config";
 
 const yfMock: any = {
   trendingSymbols: vi.fn(),
@@ -223,6 +224,10 @@ describe("background-fetcher", () => {
     expect(r.total).toBe(2);
     expect(r.succeeded).toBe(2);
     expect(dbMock.analysisCache.upsert).toHaveBeenCalledTimes(2);
+    expect(marketMock.getHistory).toHaveBeenCalledWith(
+      "AAA",
+      ANALYSIS_HISTORY_DAYS
+    );
   });
 
   it("refreshAllStocks skips short history", async () => {

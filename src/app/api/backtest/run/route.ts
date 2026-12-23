@@ -9,7 +9,8 @@
 //     startDate: "YYYY-MM-DD",
 //     endDate: "YYYY-MM-DD",
 //     startingCapital: 50000,
-//     symbols?: string[]    // optional; defaults to entire watchlist
+//     symbols?: string[],   // optional; defaults to entire watchlist
+//     strategy?: "signals" | "momentum"    // optional; default signals
 //   }
 //
 // Stream events:
@@ -24,6 +25,7 @@
 
 import { NextRequest } from "next/server";
 import { runAndPersistBacktest } from "@/lib/backtest-source";
+import { isStrategyId } from "@/lib/backtest-strategies";
 import { BACKTEST_CONFIG } from "@/lib/config";
 import { log } from "@/lib/logger";
 
@@ -35,6 +37,7 @@ interface RunRequestBody {
   endDate?: string;
   startingCapital?: number;
   symbols?: string[];
+  strategy?: unknown;
   filters?: {
     minScore?: number;
     minAvgDollarVolume?: number;
@@ -97,6 +100,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const { strategy } = body;
+  if (strategy !== undefined && !isStrategyId(strategy)) {
+    return new Response(
+      JSON.stringify({ error: "Unknown 'strategy' (expected signals or momentum)" }),
+      { status: 400, headers: { "content-type": "application/json" } }
+    );
+  }
+
   const startingCapital =
     typeof body.startingCapital === "number" &&
     Number.isFinite(body.startingCapital) &&
@@ -127,6 +138,7 @@ export async function POST(req: NextRequest) {
             startingCapital,
             symbols,
             filters,
+            strategy,
           },
           {
             onProgress: async (event) => {

@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { analyzeStock, getSellSignal, checkQualityGate } from "@/lib/analysis";
+import {
+  ANALYSIS_HISTORY_DAYS,
+  BACKTEST_CONFIG,
+  INDICATOR_CONFIG,
+} from "@/lib/config";
 import type { HistoricalBar, Analysis } from "@/types";
 
 function makeHistory(closes: number[], volumes?: number[]): HistoricalBar[] {
@@ -166,6 +171,25 @@ describe("analyzeStock", () => {
     const closes = [100, 105, 100, 105, 100, 105];
     const a = analyzeStock("VOL", makeHistory(closes));
     expect(a.avgDailyVolatility).toBeGreaterThan(0);
+  });
+
+  it("measures volatility over the recent window only, not the whole history", () => {
+    const calm = Array(INDICATOR_CONFIG.volatilityWindow + 1).fill(100);
+    const wildThenCalm = [100, 200, 100, 200, ...calm];
+    const a = analyzeStock("CALM", makeHistory(wildThenCalm));
+    expect(a.avgDailyVolatility).toBe(0);
+  });
+
+  it("downloads enough history for the slowest indicator", () => {
+    // Calendar days → trading days. The old 60 days gave 41 bars, so
+    // SMA50 silently fell back to the current price and never signalled.
+    const bars = Math.floor((ANALYSIS_HISTORY_DAYS * 252) / 365);
+    expect(bars).toBeGreaterThanOrEqual(BACKTEST_CONFIG.analysisLookbackBars);
+    const rising = Array.from({ length: bars }, (_, i) => 100 + i * 0.1);
+    const labels = (closes: number[]) =>
+      analyzeStock("UP", makeHistory(closes)).signals.map((s) => s.label);
+    expect(labels(rising)).toContain("Bullish SMA Cross");
+    expect(labels(rising.slice(-41))).not.toContain("Bullish SMA Cross");
   });
 
   it("recommendation BUY when score is 15-40", () => {

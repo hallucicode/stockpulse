@@ -15,6 +15,7 @@
 
 import { PrismaClient } from "@prisma/client";
 import { analyzeStock, getSellSignal } from "./analysis";
+import { ANALYSIS_HISTORY_DAYS } from "./config";
 import {
   notifyBuySignal,
   notifySellSignal,
@@ -36,7 +37,7 @@ async function main() {
 
     for (const pos of positions) {
       try {
-        const history = await getHistory(pos.symbol, 30);
+        const history = await getHistory(pos.symbol, ANALYSIS_HISTORY_DAYS);
         if (history.length < 5) continue;
 
         const analysis = analyzeStock(pos.symbol, history);
@@ -71,7 +72,7 @@ async function main() {
 
     for (const stock of watchlist) {
       try {
-        const history = await getHistory(stock.symbol, 60);
+        const history = await getHistory(stock.symbol, ANALYSIS_HISTORY_DAYS);
         if (history.length < 10) continue;
 
         const analysis = analyzeStock(stock.symbol, history);

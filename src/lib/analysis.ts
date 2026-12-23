@@ -197,7 +197,9 @@ export function analyzeStock(symbol: string, history: HistoricalBar[]): Analysis
         100
       : 0;
 
-  const avgDailyVolatility = calcAvgVolatility(closes);
+  const avgDailyVolatility = calcAvgVolatility(
+    closes.slice(-(INDICATOR_CONFIG.volatilityWindow + 1))
+  );
 
   // ─── Signal scoring ───
   let score = 0;

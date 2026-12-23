@@ -128,6 +128,26 @@ describe("POST /api/backtest/run", () => {
     expect(res.status).toBe(400);
   });
 
+  it("forwards a known strategy and rejects an unknown one", async () => {
+    sourceMock.runAndPersistBacktest.mockResolvedValue({
+      runId: "run-1",
+      result: { summary: {} },
+    });
+    const dates = { startDate: "2026-01-01", endDate: "2026-01-31" };
+    const ok = await postRun(
+      makeRequest({ ...dates, strategy: "momentum" }) as never
+    );
+    await readNdjsonStream(ok);
+    expect(sourceMock.runAndPersistBacktest.mock.calls[0][0].strategy).toBe(
+      "momentum"
+    );
+    const bad = await postRun(
+      makeRequest({ ...dates, strategy: "astrology" }) as never
+    );
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error).toMatch(/strategy/);
+  });
+
   it("falls back to default starting capital when omitted or invalid", async () => {
     sourceMock.runAndPersistBacktest.mockResolvedValue({
       runId: "run-1",

@@ -10,12 +10,14 @@
 import { db } from "./db";
 import type { HistoricalBar } from "@/types";
 import {
+  BENCHMARK_SYMBOL,
   runBacktest,
   type BacktestFilters,
   type BacktestParams,
   type BacktestResult,
   type RunBacktestOptions,
 } from "./backtest";
+import { DEFAULT_STRATEGY } from "./backtest-strategies";
 import { BACKTEST_CONFIG } from "./config";
 import { log } from "./logger";
 
@@ -86,10 +88,14 @@ export async function runAndPersistBacktest(
     startDate: params.startDate,
     endDate: params.endDate,
     filters: params.filters,
+    strategy: params.strategy,
   });
 
   const startedAt = new Date();
-  const barsBySymbol = await loadBarsForSymbols(symbols);
+  // The benchmark is always loaded, even when it isn't on the watchlist.
+  const barsBySymbol = await loadBarsForSymbols(
+    Array.from(new Set([...symbols, BENCHMARK_SYMBOL]))
+  );
 
   const fullParams: BacktestParams = {
     symbols,
@@ -97,6 +103,7 @@ export async function runAndPersistBacktest(
     endDate: params.endDate,
     startingCapital: params.startingCapital,
     filters: params.filters,
+    strategy: params.strategy ?? DEFAULT_STRATEGY,
   };
 
   const result = await runBacktest(fullParams, barsBySymbol, options);
@@ -124,9 +131,9 @@ export async function runAndPersistBacktest(
 }
 
 /**
- * Latest run made with the current execution rules, or null. Runs from an
- * older engine version are skipped: their numbers came from different
- * fill and sizing rules, so quoting them as evidence would mislead.
+ * Latest run that says something about the scanner's BUY labels, or null.
+ * Skips runs from an older engine version (different fill and sizing
+ * rules) and momentum runs, which don't trade on those labels.
  */
 export async function findLatestComparableRun() {
   return db.backtestRun.findFirst({
@@ -134,6 +141,7 @@ export async function findLatestComparableRun() {
       paramsJson: {
         contains: `"engineVersion":${BACKTEST_CONFIG.engineVersion}`,
       },
+      NOT: { paramsJson: { contains: '"strategy":"momentum"' } },
     },
     orderBy: { startedAt: "desc" },
   });
