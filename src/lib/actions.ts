@@ -3,6 +3,7 @@
 import { db } from "@/lib/db";
 import { getQuote, getQuotes, getHistory } from "@/lib/market-data";
 import { analyzeStock, getSellSignal } from "@/lib/analysis";
+import { ANALYSIS_HISTORY_DAYS } from "@/lib/config";
 import { log } from "@/lib/logger";
 import { revalidatePath } from "next/cache";
 import type { Analysis, PositionWithPL } from "@/types";
@@ -35,7 +36,7 @@ export async function removeFromWatchlist(symbol: string) {
 
 export async function getStockDetail(symbol: string) {
   const [history, quote] = await Promise.all([
-    getHistory(symbol, 90),
+    getHistory(symbol, ANALYSIS_HISTORY_DAYS),
     getQuote(symbol),
   ]);
 
@@ -61,7 +62,7 @@ export async function getPortfolio(): Promise<PositionWithPL[]> {
   const analysisMap = new Map<string, Analysis>();
   for (const sym of symbols) {
     try {
-      const history = await getHistory(sym, 30);
+      const history = await getHistory(sym, ANALYSIS_HISTORY_DAYS);
       if (history.length > 5) {
         analysisMap.set(sym, analyzeStock(sym, history));
       }

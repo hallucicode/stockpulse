@@ -2,7 +2,7 @@
 
 Phases that have shipped. The active roadmap lives in `IMPLEMENTATION_PLAN.md` — when an upcoming phase is finished, **move its section here** so the active plan stays focused on what's still to do.
 
-**Done so far:** Phases 0 through 14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15c + 15c.1 + 16 (~56 days of build time).
+**Done so far:** Phases 0 through 14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15b.4 + 15c + 15c.1 + 16 (~56 days of build time).
 
 ---
 
@@ -1069,6 +1069,14 @@ Under budget because the iteration loop terminated after 1 attempt when we hit t
 **Tests & coverage:** 1088 tests. Coverage 98.43 / 92.66 / 96.13 / 98.43.
 
 ### Effort: **~0.5 day.**
+
+---
+
+## Phase 15b.4 — Momentum strategy, S&P 500 comparison, scanner history fix ✅ DONE
+
+**Shipped (#22):** `src/lib/backtest-strategies.ts` with a selectable strategy, a 12-month momentum strategy, and the S&P 500's return next to every backtest result. Momentum returned +35%, +36% and +54% on the seed list in the three test periods, against +25%, +13% and +21% for the S&P 500. The watchlist was picked in 2026, which flatters it.
+
+**Shipped (#23):** the live scanner downloaded about 41 trading days, too few for its 50-day average, so its moving-average signals could never fire. It now downloads the same history the backtest uses.
 
 ---
 

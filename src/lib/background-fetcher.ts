@@ -81,7 +81,11 @@ import {
   maybeLogRecommendation,
   pruneOldRecommendations,
 } from "./recommendation-log";
-import { PAPER_TRADING_CONFIG, RECOMMENDATION_LOG_CONFIG } from "./config";
+import {
+  ANALYSIS_HISTORY_DAYS,
+  PAPER_TRADING_CONFIG,
+  RECOMMENDATION_LOG_CONFIG,
+} from "./config";
 
 const yf = new YahooFinance();
 
@@ -116,10 +120,7 @@ async function fetchBatch(
 ): Promise<number> {
   const results = await Promise.allSettled(
     stocks.map(async (stock) => {
-      const history = await getHistory(
-        stock.symbol,
-        FETCHER_CONFIG.historyDaysForRefresh
-      );
+      const history = await getHistory(stock.symbol, ANALYSIS_HISTORY_DAYS);
 
       // ── Phase 0 firewall: validate before publishing ──
       const issues = validateHistory(history);

@@ -93,6 +93,7 @@ Phases 0 through 13 have shipped (plus the 9.5 / 11.x sub-phases for ESLint, vit
 - Phase 15b.1 — Backtest: signal filters
 - Phase 15b.2 — Backtest: same-bar entry+exit bug fix
 - Phase 15b.3 — Backtest: realistic fills, ranking and sizing
+- Phase 15b.4 — Backtest: momentum strategy and S&P 500 comparison
 - Phase 15c — Backtest: metrics, per-signal attribution, weight tuner
 - Phase 15c.1 — UI honesty: backtest evidence banner on the scanner
 - Phase 16 — Paper trading for the momentum strategy *(now in its waiting period)*
@@ -385,7 +386,7 @@ Per the "default to skepticism" principle in the Guiding Principles section:
 
 ## Total timeline
 
-**Done so far:** ~56 days of build time across Phases 0–14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15c + 15c.1 + 16. Per-phase effort breakdowns live in [`DONE.md`](./DONE.md).
+**Done so far:** ~56 days of build time across Phases 0–14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15b.4 + 15c + 15c.1 + 16. Per-phase effort breakdowns live in [`DONE.md`](./DONE.md).
 
 ### 🚧 Remaining (priority order)
 
