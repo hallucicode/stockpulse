@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { analyzeStock, getSellSignal, checkQualityGate } from "@/lib/analysis";
+import { analyzeStock, checkQualityGate } from "@/lib/analysis";
 import {
   ANALYSIS_HISTORY_DAYS,
   BACKTEST_CONFIG,
@@ -360,64 +360,15 @@ describe("Phase 1 risk packet", () => {
   });
 });
 
-describe("getSellSignal", () => {
-  const baseAnalysis: Analysis = {
-    symbol: "X",
-    price: 100,
-    rsi: 50,
-    sma20: 100,
-    sma50: 100,
-    bollingerUpper: 110,
-    bollingerLower: 90,
-    bollingerMid: 100,
-    macdLine: 0,
-    macdSignal: 0,
-    macdHistogram: 0,
-    dayChange: 0,
-    weekChange: 0,
-    monthChange: 0,
-    avgDailyVolatility: 1,
-    compositeScore: 0,
-    recommendation: "HOLD",
-    signals: [],
-  };
-
-  it("triggers hard stop loss when down >15%", () => {
-    const analysis = { ...baseAnalysis, price: 80 };
-    const s = getSellSignal(analysis, 100);
-    expect(s?.urgency).toBe("high");
-    expect(s?.reason).toContain("Stop loss");
+describe("analyzeStock risk label", () => {
+  it("attaches the label when there is enough history", () => {
+    const closes = Array.from({ length: 140 }, (_, i) => (i % 2 ? 103 : 100));
+    const a = analyzeStock("X", makeHistory(closes));
+    expect(a.fallRisk?.level).toBe("high");
   });
 
-  it("triggers take profit when up >25%", () => {
-    const analysis = { ...baseAnalysis, price: 130 };
-    const s = getSellSignal(analysis, 100);
-    expect(s?.urgency).toBe("medium");
-    expect(s?.reason).toContain("Take profit");
-  });
-
-  it("triggers strong bearish signal on very low score", () => {
-    const analysis = { ...baseAnalysis, compositeScore: -50 };
-    const s = getSellSignal(analysis, 100);
-    expect(s?.urgency).toBe("high");
-    expect(s?.reason).toMatch(/bearish/i);
-  });
-
-  it("triggers lock-in-gains when bearish with small profit", () => {
-    const analysis = { ...baseAnalysis, compositeScore: -20, price: 106 };
-    const s = getSellSignal(analysis, 100);
-    expect(s?.urgency).toBe("low");
-  });
-
-  it("triggers RSI overbought + profit", () => {
-    const analysis = { ...baseAnalysis, rsi: 80, price: 105 };
-    const s = getSellSignal(analysis, 100);
-    expect(s?.urgency).toBe("medium");
-    expect(s?.reason).toContain("RSI");
-  });
-
-  it("returns null when nothing triggers", () => {
-    const s = getSellSignal(baseAnalysis, 100);
-    expect(s).toBeNull();
+  it("leaves the label out when history is too short", () => {
+    const a = analyzeStock("X", makeHistory([100, 101, 102]));
+    expect(a.fallRisk).toBeUndefined();
   });
 });

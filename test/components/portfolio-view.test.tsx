@@ -227,34 +227,35 @@ describe("PortfolioView", () => {
     });
   });
 
-  it("Sell button on sell signal triggers executeSell (high urgency)", async () => {
+  it("shows a price notice and closes the position on request", async () => {
     (executeSell as any).mockResolvedValue({});
     useStore.setState({
       portfolio: [
         makePos("a", {
-          sellSignal: { reason: "down", urgency: "high" as const },
+          notice: { kind: "loss" as const, text: "Down 16.0% since you bought" },
         }),
       ],
     });
     render(<PortfolioView />);
-    expect(screen.getByText(/down/)).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Sell"));
+    expect(screen.getByText("Down 16.0% since you bought")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Close position"));
     await waitFor(() => {
       expect(executeSell).toHaveBeenCalledWith("a");
     });
   });
 
-  it("Sell button (medium urgency) error path", async () => {
+  it("keeps the position when closing fails", async () => {
     (executeSell as any).mockRejectedValue(new Error("nope"));
     useStore.setState({
       portfolio: [
         makePos("a", {
-          sellSignal: { reason: "warn", urgency: "medium" as const },
+          notice: { kind: "gain" as const, text: "Up 26.0% since you bought" },
         }),
       ],
     });
     render(<PortfolioView />);
-    fireEvent.click(screen.getByText("Sell"));
+    fireEvent.click(screen.getByText("Close position"));
     await waitFor(() => expect(executeSell).toHaveBeenCalled());
+    expect(useStore.getState().portfolio).toHaveLength(1);
   });
 });

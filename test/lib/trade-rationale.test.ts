@@ -68,7 +68,7 @@ describe("buildWhyCheap", () => {
         },
       })
     );
-    expect(result).toMatch(/downgrade priced in/i);
+    expect(result).toMatch(/analyst downgrade/i);
   });
 
   it("uses sector rotation when there's no diagnosis hit", () => {
@@ -87,7 +87,7 @@ describe("buildWhyCheap", () => {
     expect(result).toMatch(/rotating/i);
   });
 
-  it("falls back to relative-strength text in a trending_down regime", () => {
+  it("says nothing when the only fact is a falling market", () => {
     const result = buildWhyCheap(
       makeAnalysis({
         regime: {
@@ -99,7 +99,7 @@ describe("buildWhyCheap", () => {
         },
       })
     );
-    expect(result).toMatch(/relative strength/i);
+    expect(result).toBeNull();
   });
 
   it("uses technical-pullback for technical_only diagnosis + negative dayChange", () => {

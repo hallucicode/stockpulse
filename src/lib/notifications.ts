@@ -4,6 +4,7 @@
 // 2. Install ntfy app on phone or subscribe at https://ntfy.sh/YOUR_TOPIC
 
 import { log } from "./logger";
+import type { PositionNotice } from "@/types";
 
 const NTFY_TOPIC = process.env.NTFY_TOPIC;
 
@@ -15,17 +16,20 @@ interface NotifyOptions {
   url?: string;
 }
 
-export async function sendPushNotification(opts: NotifyOptions) {
+/** Returns true only when ntfy.sh accepted the message. */
+export async function sendPushNotification(
+  opts: NotifyOptions
+): Promise<boolean> {
   if (!NTFY_TOPIC) {
     log.info("notifications", "skip.no-topic", {
       title: opts.title,
       message: opts.message,
     });
-    return;
+    return false;
   }
 
   try {
-    await fetch(`https://ntfy.sh/${NTFY_TOPIC}`, {
+    const res = await fetch(`https://ntfy.sh/${NTFY_TOPIC}`, {
       method: "POST",
       headers: {
         Title: opts.title,
@@ -35,42 +39,29 @@ export async function sendPushNotification(opts: NotifyOptions) {
       },
       body: opts.message,
     });
+    if (!res.ok) throw new Error(`ntfy.sh answered HTTP ${res.status}`);
+    return true;
   } catch (err) {
     // Non-fatal: a failed push shouldn't break the caller. Logged so we can
     // diagnose ntfy.sh outages or topic mis-config.
     log.warn("notifications", "send.failure", { error: err, title: opts.title });
+    return false;
   }
 }
 
 // ─── Stock-specific notifications ───
 
-export function notifyBuySignal(symbol: string, score: number, price: number) {
+/**
+ * Tell the user that a stock they hold moved a lot since they bought it.
+ * The title is plain text because it travels in an HTTP header, and fetch
+ * refuses emoji there. ntfy turns the tags into emoji.
+ */
+export function notifyPositionNotice(symbol: string, notice: PositionNotice) {
+  const isLoss = notice.kind === "loss";
   return sendPushNotification({
-    title: `🟢 BUY Signal: ${symbol}`,
-    message: `Score: ${score}/100 | Price: $${price.toFixed(2)} — technical indicators suggest buying opportunity`,
-    priority: score >= 40 ? 5 : 3,
-    tags: ["chart_with_upwards_trend", "money_with_wings"],
-  });
-}
-
-export function notifySellSignal(
-  symbol: string,
-  reason: string,
-  plPct: number
-) {
-  return sendPushNotification({
-    title: `🔴 SELL Signal: ${symbol}`,
-    message: `${reason} | P&L: ${plPct >= 0 ? "+" : ""}${plPct.toFixed(1)}%`,
-    priority: 4,
-    tags: ["warning", "chart_with_downwards_trend"],
-  });
-}
-
-export function notifyStopLoss(symbol: string, plPct: number) {
-  return sendPushNotification({
-    title: `🚨 STOP LOSS: ${symbol}`,
-    message: `Position down ${Math.abs(plPct).toFixed(1)}% — consider exiting immediately`,
-    priority: 5,
-    tags: ["rotating_light", "skull"],
+    title: `${symbol}: ${notice.text}`,
+    message: "This is a price notice for a stock you hold. It isn't advice.",
+    priority: isLoss ? 5 : 3,
+    tags: [isLoss ? "chart_with_downwards_trend" : "chart_with_upwards_trend"],
   });
 }

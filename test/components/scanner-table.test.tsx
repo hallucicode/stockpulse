@@ -51,7 +51,7 @@ beforeEach(() => {
 describe("ScannerTable", () => {
   it("renders the header row with all columns", () => {
     render(<ScannerTable stocks={[makeStock("AAA")]} />);
-    for (const header of ["Sym", "Sector", "Rec", "Score", "Price", "Day %", "R:R", "Cat."]) {
+    for (const header of ["Sym", "Sector", "Risk", "Swings/yr", "Price", "Day %", "Events"]) {
       expect(screen.getByText(header)).toBeInTheDocument();
     }
   });
@@ -96,23 +96,22 @@ describe("ScannerTable", () => {
     expect(screen.getAllByTitle("In portfolio").length).toBe(1);
   });
 
-  it("colour-codes recommendations (STRONG BUY emerald, STRONG SELL rose)", () => {
+  it("shows the risk label and the swings behind it", () => {
     render(
       <ScannerTable
         stocks={[
           makeStock("AAA", {
-            analysis: makeAnalysis({ symbol: "AAA", recommendation: "STRONG BUY" }),
+            analysis: makeAnalysis({
+              fallRisk: { level: "medium", yearlySwingPct: 27.6 },
+            }),
           }),
-          makeStock("BBB", {
-            analysis: makeAnalysis({ symbol: "BBB", recommendation: "STRONG SELL" }),
-          }),
+          makeStock("OLD"), // cached before the label existed
         ]}
       />
     );
-    const buy = screen.getByText("STRONG BUY");
-    const sell = screen.getByText("STRONG SELL");
-    expect(buy.className).toMatch(/emerald/);
-    expect(sell.className).toMatch(/rose/);
+    expect(screen.getByText("Medium risk")).toBeInTheDocument();
+    expect(screen.getByText("28%")).toBeInTheDocument();
+    expect(screen.getByText("No risk label")).toBeInTheDocument();
   });
 
   it("formats day-change green when positive, rose when negative", () => {
@@ -134,107 +133,13 @@ describe("ScannerTable", () => {
     expect(down.className).toMatch(/rose/);
   });
 
-  it("renders R:R from the risk packet or '—' when absent", () => {
-    render(
-      <ScannerTable
-        stocks={[
-          makeStock("WITH", {
-            analysis: makeAnalysis({
-              symbol: "WITH",
-              risk: {
-                atr: 1,
-                entry: 100,
-                stop: 90,
-                stopMethod: "atr",
-                target: 130,
-                riskReward: 3.0,
-              },
-            }),
-          }),
-          makeStock("WITHOUT", {
-            analysis: makeAnalysis({ symbol: "WITHOUT" }),
-          }),
-        ]}
-      />
-    );
-    expect(screen.getByText("3.0×")).toBeInTheDocument();
-    // Both R:R and Catalysts of empty rows render "—" — the empty-state row
-    // for WITHOUT should produce at least one of those dashes.
-    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(1);
-  });
-
   it("shows the empty state when there are no stocks", () => {
     render(<ScannerTable stocks={[]} />);
     expect(screen.getByText(/No stocks found/)).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  it("formats composite score with explicit + sign on positive values", () => {
-    render(
-      <ScannerTable
-        stocks={[
-          makeStock("POS", {
-            analysis: makeAnalysis({ symbol: "POS", compositeScore: 62 }),
-          }),
-        ]}
-      />
-    );
-    expect(screen.getByText("+62")).toBeInTheDocument();
-  });
-
-  it("formats composite score with native - sign on negative values", () => {
-    render(
-      <ScannerTable
-        stocks={[
-          makeStock("NEG", {
-            analysis: makeAnalysis({ symbol: "NEG", compositeScore: -30 }),
-          }),
-        ]}
-      />
-    );
-    expect(screen.getByText("-30")).toBeInTheDocument();
-  });
-
-  it("shows zero score as '0' (no sign)", () => {
-    render(
-      <ScannerTable
-        stocks={[
-          makeStock("FLAT", {
-            analysis: makeAnalysis({ symbol: "FLAT", compositeScore: 0 }),
-          }),
-        ]}
-      />
-    );
-    expect(screen.getByText("0")).toBeInTheDocument();
-  });
-
-  it("colour-codes the score (green for positive, red for negative)", () => {
-    render(
-      <ScannerTable
-        stocks={[
-          makeStock("POS", {
-            analysis: makeAnalysis({ symbol: "POS", compositeScore: 80 }),
-          }),
-          makeStock("NEG", {
-            analysis: makeAnalysis({ symbol: "NEG", compositeScore: -80 }),
-          }),
-        ]}
-      />
-    );
-    const pos = screen.getByText("+80") as HTMLElement;
-    const neg = screen.getByText("-80") as HTMLElement;
-    // jsdom may store the inline color either as the original hsl(...) string
-    // or normalised to rgb(...). We don't care which; we only care that the
-    // two scores end up with *different* colours, and that the positive
-    // score's inline style references a value distinguishable from neutral.
-    const posColor = pos.style.color;
-    const negColor = neg.style.color;
-    expect(posColor).not.toBe("");
-    expect(negColor).not.toBe("");
-    expect(posColor).not.toBe(negColor);
-  });
-
-  it("renders catalyst confidence stars in the Cat. column", () => {
+  it("counts recent events", () => {
     render(
       <ScannerTable
         stocks={[
@@ -251,6 +156,6 @@ describe("ScannerTable", () => {
         ]}
       />
     );
-    expect(screen.getByText("★★★")).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
   });
 });

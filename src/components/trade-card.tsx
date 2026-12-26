@@ -9,15 +9,14 @@
 // This version inlines that depth so the user doesn't need to hover.
 //
 // Composition (each row hidden when its data is absent):
-//   - Header        : symbol, recommendation badge, score, regime + ✓/⚠
+//   - Header        : symbol, risk label, market regime
 //   - Why cheap?    : derived rationale (trade-rationale.ts)
 //   - Catalysts     : one chip per present catalyst, with rich inline detail
 //   - Options       : IV rank + P/C + unusual flow flags
 //   - Diagnosis     : emoji + label + rationale text
-//   - Entry/Stop/Target + R:R
+//   - Stop          : the exit price that the size is based on
 //   - Size          : risk-based shares + dollar + portfolio %
-//   - Signals       : top-3 technical signals (buy/sell/neutral colour)
-//   - Confidence    : ★/☆ stars
+//   - Chart         : top-3 chart readings, in one neutral colour
 //   - Copy ticket   : plain-text clipboard button
 //
 // Tax row from the original spec was intentionally dropped — Phase 13
@@ -25,10 +24,9 @@
 // irrelevant.
 
 import { useStore, type ScannerStock } from "@/hooks/use-store";
-import { ScoreGauge, RecommendationBadge } from "./indicators";
+import { RiskBadge, riskLabelText } from "./risk-label";
 import { computePositionSize } from "@/lib/position-sizing";
 import { buildWhyCheap } from "@/lib/trade-rationale";
-import { regimeFitsSignal } from "@/lib/regime-compatibility";
 import { OPTIONS_CONFIG, RISK_CONFIG } from "@/lib/config";
 import { toast } from "sonner";
 import { log } from "@/lib/logger";
@@ -36,7 +34,6 @@ import type {
   Analysis,
   CatalystType,
   DiagnosisInfo,
-  TechnicalSignal,
 } from "@/types";
 
 // Diagnosis emoji + label, restricted to the categories where a one-liner is
@@ -165,6 +162,15 @@ function catalystChip(type: CatalystType, a: Analysis): string | null {
   }
 }
 
+/** "$95.00 (5.0% below the price)", or null without a usable stop. */
+function stopText(a: Analysis): string | null {
+  if (!a.risk || !(a.risk.stop > 0) || !(a.risk.entry > a.risk.stop)) {
+    return null;
+  }
+  const belowPct = (1 - a.risk.stop / a.risk.entry) * 100;
+  return `$${a.risk.stop.toFixed(2)} (${belowPct.toFixed(1)}% below the price)`;
+}
+
 function buildTicketText(
   stock: ScannerStock,
   size: ReturnType<typeof computePositionSize>,
@@ -172,10 +178,10 @@ function buildTicketText(
 ): string {
   const a = stock.analysis;
   const lines: string[] = [
-    `${stock.symbol} — ${a.recommendation} (score ${(a.compositeScore ?? 0).toFixed(0)})`,
+    `${stock.symbol} at $${(a.price ?? 0).toFixed(2)}: ${riskLabelText(a.fallRisk)}`,
   ];
   if (a.regime) {
-    lines.push(`Regime: ${REGIME_LABEL[a.regime.regime]}`);
+    lines.push(`Market: ${REGIME_LABEL[a.regime.regime]}`);
   }
   if (why) lines.push(`Why: ${why}`);
   if (a.catalysts && a.catalysts.confidence > 0) {
@@ -184,11 +190,8 @@ function buildTicketText(
       .filter((s): s is string => s !== null);
     if (chips.length > 0) lines.push(`Catalysts: ${chips.join(", ")}`);
   }
-  if (a.risk && a.risk.entry > 0 && a.risk.riskReward > 0) {
-    lines.push(
-      `Entry / Stop / Target: $${a.risk.entry.toFixed(2)} / $${a.risk.stop.toFixed(2)} / $${a.risk.target.toFixed(2)} (R:R ${a.risk.riskReward.toFixed(1)}×)`
-    );
-  }
+  const stop = stopText(a);
+  if (stop) lines.push(`Stop: ${stop}`);
   if (size) {
     lines.push(
       `Size: ${size.shares} shares ($${size.dollarValue.toLocaleString("en-US", { maximumFractionDigits: 0 })} — ${(size.portfolioPct * 100).toFixed(1)}% portfolio)`
@@ -197,24 +200,13 @@ function buildTicketText(
   return lines.join("\n");
 }
 
-const SIGNAL_CLASS: Record<TechnicalSignal["type"], string> = {
-  buy: "text-emerald-300",
-  sell: "text-rose-300",
-  neutral: "text-slate-400",
-};
-const SIGNAL_SYMBOL: Record<TechnicalSignal["type"], string> = {
-  buy: "⊕",
-  sell: "⊖",
-  neutral: "·",
-};
-
 export function TradeCard({ stock, portfolioValueUsd }: TradeCardProps) {
   const { setView, setSelectedSymbol, portfolio } = useStore();
   const a = stock.analysis;
   const owned = portfolio.some((p) => p.symbol === stock.symbol);
 
   const why = buildWhyCheap(a);
-  const fit = regimeFitsSignal(a.recommendation, a.regime?.regime);
+  const stop = stopText(a);
   const size =
     a.risk && a.risk.entry > 0 && a.risk.stop > 0
       ? computePositionSize({
@@ -294,7 +286,6 @@ export function TradeCard({ stock, portfolioValueUsd }: TradeCardProps) {
       : label;
   })();
 
-  // Top-3 technical signals — buy/sell/neutral coloured chips.
   const signals = a.signals?.slice(0, 3) ?? [];
 
   return (
@@ -302,7 +293,7 @@ export function TradeCard({ stock, portfolioValueUsd }: TradeCardProps) {
       className="stock-card rounded-xl p-3.5 bg-[var(--bg-card)] cursor-pointer animate-fade-in"
       onClick={goToDetail}
     >
-      {/* Header — symbol / rec / score / regime ✓ */}
+      {/* Header — symbol / risk label / regime */}
       <div className="flex justify-between items-start mb-2">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-0.5">
@@ -332,33 +323,11 @@ export function TradeCard({ stock, portfolioValueUsd }: TradeCardProps) {
           </div>
           {a.regime && (
             <div className="text-[10px] text-slate-500 mt-1">
-              <span>Regime: {REGIME_LABEL[a.regime.regime]}</span>{" "}
-              {fit.ok ? (
-                <span
-                  className="text-emerald-400"
-                  aria-label="regime fits signal"
-                >
-                  ✓
-                </span>
-              ) : (
-                <span
-                  className="text-amber-300 cursor-help"
-                  title={fit.note}
-                  aria-label={`regime warning: ${fit.note}`}
-                >
-                  ⚠
-                </span>
-              )}
+              Market: {REGIME_LABEL[a.regime.regime]}
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <RecommendationBadge
-            recommendation={a.recommendation}
-            score={a.compositeScore ?? 0}
-          />
-          <ScoreGauge score={a.compositeScore ?? 0} />
-        </div>
+        <RiskBadge fallRisk={a.fallRisk} />
       </div>
 
       {/* Labelled rows */}
@@ -391,22 +360,7 @@ export function TradeCard({ stock, portfolioValueUsd }: TradeCardProps) {
           </Row>
         )}
         {diagnosisLine && <Row label="Diagnosis">{diagnosisLine}</Row>}
-        {a.risk && a.risk.entry > 0 && a.risk.riskReward > 0 && (
-          <Row label="Entry/Stop">
-            <span className="font-mono">
-              ${a.risk.entry.toFixed(2)}
-              {" / "}
-              <span className="text-rose-400">${a.risk.stop.toFixed(2)}</span>
-              {" / "}
-              <span className="text-emerald-400">
-                ${a.risk.target.toFixed(2)}
-              </span>{" "}
-              <span className="text-cyan-400">
-                R:R {a.risk.riskReward.toFixed(1)}×
-              </span>
-            </span>
-          </Row>
-        )}
+        {stop && <Row label="Stop">{stop}</Row>}
         {size && (
           <Row label="Size">
             <span>
@@ -427,26 +381,16 @@ export function TradeCard({ stock, portfolioValueUsd }: TradeCardProps) {
           </Row>
         )}
         {signals.length > 0 && (
-          <Row label="Signals">
+          <Row label="Chart">
             <span>
               {signals.map((s, i) => (
-                <span key={i} className={SIGNAL_CLASS[s.type]} title={s.detail}>
-                  {SIGNAL_SYMBOL[s.type]} {s.label}
+                <span key={i} title={s.detail}>
+                  {s.label}
                   {i < signals.length - 1 && (
                     <span className="text-slate-600"> · </span>
                   )}
                 </span>
               ))}
-            </span>
-          </Row>
-        )}
-        {a.catalysts && a.catalysts.confidence > 0 && (
-          <Row label="Confidence">
-            <span className="text-amber-300/90 tracking-wider">
-              {"★".repeat(a.catalysts.confidence)}
-              <span className="text-slate-600">
-                {"☆".repeat(Math.max(0, 5 - a.catalysts.confidence))}
-              </span>
             </span>
           </Row>
         )}

@@ -123,14 +123,37 @@ export const QUALITY_GATE_CONFIG = {
   maxDormantBarRatio: 0.5,
 } as const;
 
-// ─── Sell signal thresholds (portfolio) ───
-export const SELL_SIGNAL_CONFIG = {
-  hardStopLossPct: -15,
-  takeProfitPct: 25,
-  strongBearishScore: -40,
-  bearishScoreLockGains: -15,
-  lockGainsMinProfitPct: 5,
-  rsiOverboughtSellThreshold: 75,
+// ─── Price notices for held stocks ───
+// Percent change since purchase that triggers a notice.
+export const POSITION_NOTICE_CONFIG = {
+  lossPct: -15,
+  gainPct: 25,
+} as const;
+
+// ─── Low / Medium / High risk label ───
+//
+// "Swings" = standard deviation of daily price changes, scaled to a year.
+// The cut-offs are the 20th and 80th percentile of S&P 500 companies in
+// 2010-2021, rounded to the nearest 5. 2022-2026 was kept apart to check
+// them. Changing a cut-off or the window makes `evidence` wrong: rerun the
+// test described in DONE.md, Phase 16.2, first.
+export const FALL_RISK_CONFIG = {
+  windowDays: 126, // about six months
+  minReturns: 100,
+  tradingDaysPerYear: 252,
+  mediumFromPct: 20,
+  highFromPct: 35,
+  evidence: {
+    fallPct: 20,
+    withinTradingDays: 63, // about three months
+    testedYears: "2010 to 2026",
+    // Lowest and highest rate across 2010-15, 2016-21 and 2022-26.
+    fellPer100: {
+      low: [2, 6],
+      medium: [8, 10],
+      high: [11, 24],
+    },
+  },
 } as const;
 
 // ─── Risk & position sizing (Phase 1) ───

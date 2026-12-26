@@ -4,6 +4,9 @@ import { useState, useMemo, useEffect } from "react";
 import { useStore } from "@/hooks/use-store";
 import { TradeCard } from "./trade-card";
 import { ScannerTable } from "./scanner-table";
+import { RiskExplainer } from "./risk-label";
+import { compareFallRisk } from "@/lib/fall-risk";
+import type { SortOption } from "@/types";
 import { RISK_CONFIG } from "@/lib/config";
 
 // Phase 14 — persist the chosen layout across sessions so the user doesn't
@@ -75,84 +78,6 @@ function NewsHealthBanner() {
   );
 }
 
-// One prominent strip summarising per-tier historical performance from
-// the most-recent stored backtest. Rendered once, not per-card, because
-// the value is identical for every stock in the same tier and repeating
-// it per row is noise. Its job is to make the strategy's raw quality
-// impossible to overlook when you sit down at the scanner — especially
-// when expectancy is negative and the user would otherwise trust the
-// STRONG BUY label at face value.
-//
-// Only the long-side tiers (STRONG BUY / BUY) are candidates for display
-// because the backtest is long-only — BUY_RECS in src/lib/backtest.ts
-// never opens SELL / STRONG SELL positions. Including those tiers here
-// would imply data COULD exist for them.
-//
-// Silent when: no backtest run yet, OR no long tier in the run has trades.
-function StrategyEvidenceBanner() {
-  const { tierExpectancy } = useStore();
-  if (!tierExpectancy) return null;
-  const rows: {
-    tier: string;
-    stats: (typeof tierExpectancy)[keyof typeof tierExpectancy];
-  }[] = [
-    { tier: "STRONG BUY", stats: tierExpectancy.STRONG_BUY },
-    { tier: "BUY", stats: tierExpectancy.BUY },
-  ].filter((r) => r.stats.tradeCount > 0);
-  if (rows.length === 0) return null;
-  const anyNegative = rows.some((r) => r.stats.expectancy < 0);
-  const tone = anyNegative
-    ? "border-rose-500/30 bg-rose-500/10 text-rose-200"
-    : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200";
-  return (
-    <div
-      className={`rounded-md border px-3 py-2 mb-3 text-xs ${tone}`}
-      aria-label="strategy evidence from latest backtest"
-    >
-      <div className="font-bold mb-1">
-        {anyNegative
-          ? "⚠ Historical backtest — the labels below have lost money on average. Curate hard, don't take them at face value."
-          : "Historical backtest evidence:"}
-      </div>
-      <ul className="list-none pl-0 space-y-0.5">
-        {rows.map(({ tier, stats }) => {
-          const exp = stats.expectancy;
-          // Derive wins/losses from win rate for a human-readable
-          // "7 winners, 24 losers" line. Break-even trades (pl === 0)
-          // count toward tradeCount but not toward winRate — treated as
-          // losses here to keep the sum matching tradeCount without
-          // introducing a third bucket the user has to think about.
-          const wins = Number.isFinite(stats.winRate)
-            ? Math.round(stats.winRate * stats.tradeCount)
-            : 0;
-          const losses = stats.tradeCount - wins;
-          const amount = `$${Math.abs(Math.round(exp))}`;
-          const outcome =
-            exp < 0
-              ? { verb: "lost", amountBold: amount }
-              : exp > 0
-                ? { verb: "gained", amountBold: amount }
-                : { verb: "broke even", amountBold: "" };
-          return (
-            <li key={tier}>
-              <span className="font-bold">{tier}</span> —{" "}
-              {stats.tradeCount} signals taken, {wins} won and {losses} lost.
-              Average per trade: {outcome.verb}
-              {outcome.amountBold && (
-                <>
-                  {" "}
-                  <span className="font-bold">{outcome.amountBold}</span>
-                </>
-              )}
-              .
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
 export function ScannerView() {
   const {
     scannerData,
@@ -198,11 +123,13 @@ export function ScannerView() {
 
   const sorted = useMemo(() => {
     return [...filtered].sort((a, b) => {
-      if (sortBy === "score")
-        return (b.analysis.compositeScore ?? 0) - (a.analysis.compositeScore ?? 0);
       if (sortBy === "dayChange")
         return (b.analysis.dayChange ?? 0) - (a.analysis.dayChange ?? 0);
-      return (b.analysis.avgDailyVolatility ?? 0) - (a.analysis.avgDailyVolatility ?? 0);
+      return compareFallRisk(
+        a.analysis.fallRisk,
+        b.analysis.fallRisk,
+        sortBy === "lowRisk" ? "lowFirst" : "highFirst"
+      );
     });
   }, [filtered, sortBy]);
 
@@ -211,10 +138,10 @@ export function ScannerView() {
 
   const resetPage = () => setPage(0);
 
-  const sortOptions: { key: typeof sortBy; label: string }[] = [
-    { key: "score", label: "Best Signal" },
+  const sortOptions: { key: SortOption; label: string }[] = [
+    { key: "lowRisk", label: "Lowest risk first" },
+    { key: "highRisk", label: "Highest risk first" },
     { key: "dayChange", label: "Top Movers" },
-    { key: "volatility", label: "Most Volatile" },
   ];
 
   return (
@@ -229,7 +156,7 @@ export function ScannerView() {
       </div>
 
       <NewsHealthBanner />
-      <StrategyEvidenceBanner />
+      <RiskExplainer />
 
       {/* Search */}
       <input

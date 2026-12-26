@@ -34,7 +34,6 @@ vi.mock("@/lib/market-data", () => marketMock);
 
 const analysisMock: any = {
   analyzeStock: vi.fn(),
-  getSellSignal: vi.fn(),
 };
 
 vi.mock("@/lib/analysis", () => analysisMock);
@@ -52,7 +51,6 @@ beforeEach(() => {
   marketMock.getQuotes = vi.fn();
   marketMock.getHistory = vi.fn();
   analysisMock.analyzeStock = vi.fn();
-  analysisMock.getSellSignal = vi.fn();
 });
 
 describe("actions", () => {
@@ -102,69 +100,55 @@ describe("actions", () => {
     expect(r.analysis.symbol).toBe("X");
   });
 
-  it("getPortfolio computes pl and uses sell signals", async () => {
-    const buyDate = new Date("2026-01-01");
+  it("getPortfolio computes profit and adds a price notice", async () => {
+    const position = (id: string, symbol: string, buyPrice: number) => ({
+      id,
+      symbol,
+      shares: 10,
+      buyPrice,
+      buyDate: new Date("2026-01-01"),
+      stock: { name: symbol },
+    });
     dbMock.position.findMany.mockResolvedValue([
-      {
-        id: "p1",
-        symbol: "AAA",
-        shares: 10,
-        buyPrice: 100,
-        buyDate,
-        stock: { name: "Alpha" },
-      },
-      {
-        id: "p2",
-        symbol: "BBB",
-        shares: 5,
-        buyPrice: 50,
-        buyDate,
-        stock: { name: "Beta" },
-      },
+      position("p1", "DOWN", 100),
+      position("p2", "NOQUOTE", 50),
+      position("p3", "FLAT", 100),
     ]);
     marketMock.getQuotes.mockResolvedValue([
-      { symbol: "AAA", price: 110 },
-      // BBB missing on purpose -> uses buyPrice
+      { symbol: "DOWN", price: 80 },
+      { symbol: "FLAT", price: 101 },
     ]);
-    marketMock.getHistory.mockImplementation(async (sym: string) => {
-      if (sym === "AAA") return Array.from({ length: 10 }, () => ({ close: 1 }));
-      throw new Error("history fail"); // covers catch path
-    });
-    analysisMock.analyzeStock.mockReturnValue({ symbol: "X" });
-    analysisMock.getSellSignal.mockReturnValue({ reason: "r", urgency: "high" });
 
     const { getPortfolio } = await import("@/lib/actions");
     const r = await getPortfolio();
-    expect(r.length).toBe(2);
-    expect(r[0].pl).toBe((110 - 100) * 10);
-    expect(r[0].sellSignal?.urgency).toBe("high");
-    expect(marketMock.getHistory).toHaveBeenCalledWith(
-      "AAA",
-      ANALYSIS_HISTORY_DAYS
-    );
-    expect(r[1].currentPrice).toBe(50); // fallback to buyPrice
-    expect(r[1].sellSignal).toBeUndefined();
+    expect(r[0].pl).toBe(-200);
+    expect(r[0].notice).toEqual({
+      kind: "loss",
+      text: "Down 20.0% since you bought",
+    });
+    expect(r[1].currentPrice).toBe(50); // falls back to the purchase price
+    expect(r[1].notice).toBeUndefined();
+    expect(r[2].notice).toBeUndefined();
+    // The notice needs only the price, so no history is downloaded.
+    expect(marketMock.getHistory).not.toHaveBeenCalled();
   });
 
-  it("getPortfolio skips analysis when history < 6 bars", async () => {
+  it("getPortfolio still returns every position when one price is unusable", async () => {
+    const base = { shares: 1, buyDate: new Date(), stock: { name: "A" } };
     dbMock.position.findMany.mockResolvedValue([
-      {
-        id: "p1",
-        symbol: "AAA",
-        shares: 1,
-        buyPrice: 1,
-        buyDate: new Date(),
-        stock: { name: "A" },
-      },
+      { ...base, id: "p1", symbol: "ZERO", buyPrice: 10 },
+      { ...base, id: "p2", symbol: "GOOD", buyPrice: 10 },
     ]);
-    marketMock.getQuotes.mockResolvedValue([{ symbol: "AAA", price: 2 }]);
-    marketMock.getHistory.mockResolvedValue([{ close: 1 }, { close: 2 }]);
-    analysisMock.getSellSignal.mockReturnValue(null);
+    marketMock.getQuotes.mockResolvedValue([
+      { symbol: "ZERO", price: 0 },
+      { symbol: "GOOD", price: 20 },
+    ]);
 
     const { getPortfolio } = await import("@/lib/actions");
     const r = await getPortfolio();
-    expect(r[0].sellSignal).toBeUndefined();
-    expect(analysisMock.analyzeStock).not.toHaveBeenCalled();
+    expect(r).toHaveLength(2);
+    expect(r[0].notice).toBeUndefined();
+    expect(r[1].notice?.kind).toBe("gain");
   });
 
   it("buyStock creates a position", async () => {

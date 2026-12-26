@@ -2,11 +2,12 @@
 
 import { db } from "@/lib/db";
 import { getQuote, getQuotes, getHistory } from "@/lib/market-data";
-import { analyzeStock, getSellSignal } from "@/lib/analysis";
+import { analyzeStock } from "@/lib/analysis";
+import { getPositionNotice } from "@/lib/position-notice";
 import { ANALYSIS_HISTORY_DAYS } from "@/lib/config";
 import { log } from "@/lib/logger";
 import { revalidatePath } from "next/cache";
-import type { Analysis, PositionWithPL } from "@/types";
+import type { PositionNotice, PositionWithPL } from "@/types";
 
 // ─── Watchlist ───
 
@@ -47,6 +48,20 @@ export async function getStockDetail(symbol: string) {
 
 // ─── Portfolio ───
 
+/** A bad price for one stock must not hide the rest of the portfolio. */
+function noticeOrNone(
+  symbol: string,
+  price: number,
+  buyPrice: number
+): PositionNotice | undefined {
+  try {
+    return getPositionNotice(price, buyPrice) ?? undefined;
+  } catch (err) {
+    log.warn("actions", "position-notice.failure", { symbol, error: err });
+    return undefined;
+  }
+}
+
 export async function getPortfolio(): Promise<PositionWithPL[]> {
   const positions = await db.position.findMany({
     where: { status: "open" },
@@ -58,29 +73,11 @@ export async function getPortfolio(): Promise<PositionWithPL[]> {
   const quotes = await getQuotes(symbols);
   const quoteMap = new Map(quotes.map((q) => [q.symbol, q]));
 
-  // Get analyses for sell signals
-  const analysisMap = new Map<string, Analysis>();
-  for (const sym of symbols) {
-    try {
-      const history = await getHistory(sym, ANALYSIS_HISTORY_DAYS);
-      if (history.length > 5) {
-        analysisMap.set(sym, analyzeStock(sym, history));
-      }
-    } catch (err) {
-      // Non-fatal: per-symbol analysis failure shouldn't block the rest of
-      // the portfolio response. Position is still returned without analysis.
-      log.warn("actions", "analysis.failure", { symbol: sym, error: err });
-    }
-  }
-
   return positions.map((p) => {
     const quote = quoteMap.get(p.symbol);
     const currentPrice = quote?.price ?? p.buyPrice;
     const pl = (currentPrice - p.buyPrice) * p.shares;
     const plPct = ((currentPrice - p.buyPrice) / p.buyPrice) * 100;
-
-    const analysis = analysisMap.get(p.symbol);
-    const sellSignal = analysis ? getSellSignal(analysis, p.buyPrice) : undefined;
 
     return {
       id: p.id,
@@ -93,7 +90,7 @@ export async function getPortfolio(): Promise<PositionWithPL[]> {
       pl,
       plPct,
       status: "open" as const,
-      sellSignal: sellSignal ?? undefined,
+      notice: noticeOrNone(p.symbol, currentPrice, p.buyPrice),
     };
   });
 }
