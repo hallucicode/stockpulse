@@ -130,23 +130,6 @@ export async function runAndPersistBacktest(
   return { runId: persisted.id, result };
 }
 
-/**
- * Latest run that says something about the scanner's BUY labels, or null.
- * Skips runs from an older engine version (different fill and sizing
- * rules) and momentum runs, which don't trade on those labels.
- */
-export async function findLatestComparableRun() {
-  return db.backtestRun.findFirst({
-    where: {
-      paramsJson: {
-        contains: `"engineVersion":${BACKTEST_CONFIG.engineVersion}`,
-      },
-      NOT: { paramsJson: { contains: '"strategy":"momentum"' } },
-    },
-    orderBy: { startedAt: "desc" },
-  });
-}
-
 export interface BacktestRunSummary {
   id: string;
   startedAt: string;

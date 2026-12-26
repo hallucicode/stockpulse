@@ -86,7 +86,7 @@ describe("notifications", () => {
     const mod = await import("@/lib/notifications");
     await expect(
       mod.sendPushNotification({ title: "A", message: "B" })
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
     expect(sink).toHaveBeenCalledWith(
       expect.objectContaining({
         level: "warn",
@@ -97,48 +97,35 @@ describe("notifications", () => {
     logger.resetLoggerSink();
   });
 
-  it("notifyBuySignal builds high priority for high score", async () => {
+  it("reports success only when ntfy accepted the message", async () => {
     process.env.NTFY_TOPIC = "x";
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
-    global.fetch = fetchMock as any;
+    global.fetch = vi.fn().mockResolvedValue({ ok: true }) as any;
     const mod = await import("@/lib/notifications");
-    await mod.notifyBuySignal("AAPL", 50, 100.123);
-    const init = fetchMock.mock.calls[0][1];
-    expect(init.headers.Title).toContain("AAPL");
-    expect(init.headers.Priority).toBe("5");
+    expect(await mod.sendPushNotification({ title: "T", message: "M" })).toBe(true);
+
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 429 }) as any;
+    expect(await mod.sendPushNotification({ title: "T", message: "M" })).toBe(false);
   });
 
-  it("notifyBuySignal uses default priority for moderate score", async () => {
+  it.each([
+    ["loss" as const, "Down 16.0% since you bought", "5"],
+    ["gain" as const, "Up 26.0% since you bought", "3"],
+  ])("sends a %s notice that fetch accepts", async (kind, text, priority) => {
     process.env.NTFY_TOPIC = "x";
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     global.fetch = fetchMock as any;
     const mod = await import("@/lib/notifications");
-    await mod.notifyBuySignal("MSFT", 20, 50);
-    const init = fetchMock.mock.calls[0][1];
-    expect(init.headers.Priority).toBe("3");
+    await mod.notifyPositionNotice("AAA", { kind, text });
+    const [url, init] = fetchMock.mock.calls[0];
+    // The old titles started with an emoji. Building a real Request throws
+    // on those, which is why the old alerts never went out.
+    const request = new Request(url, init);
+    expect(request.headers.get("Title")).toBe(`AAA: ${text}`);
+    expect(request.headers.get("Priority")).toBe(priority);
   });
 
-  it("notifySellSignal formats positive and negative pl", async () => {
-    process.env.NTFY_TOPIC = "x";
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
-    global.fetch = fetchMock as any;
+  it("offers no way to send a buy or sell signal", async () => {
     const mod = await import("@/lib/notifications");
-
-    await mod.notifySellSignal("TSLA", "down", 5.2);
-    expect(fetchMock.mock.calls[0][1].body).toContain("+5.2%");
-
-    await mod.notifySellSignal("TSLA", "down", -3.1);
-    expect(fetchMock.mock.calls[1][1].body).toContain("-3.1%");
-  });
-
-  it("notifyStopLoss formats absolute pct", async () => {
-    process.env.NTFY_TOPIC = "x";
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
-    global.fetch = fetchMock as any;
-    const mod = await import("@/lib/notifications");
-    await mod.notifyStopLoss("AAA", -12.4);
-    const init = fetchMock.mock.calls[0][1];
-    expect(init.body).toContain("12.4%");
-    expect(init.headers.Priority).toBe("5");
+    expect(Object.keys(mod).filter((name) => /buy|sell/i.test(name))).toEqual([]);
   });
 });

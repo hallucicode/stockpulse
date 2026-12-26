@@ -38,7 +38,7 @@ function RegimePill({ regime }: { regime: Regime | null }) {
   return (
     <span
       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold tracking-wider ${s.bg}`}
-      title={`Market regime: ${s.label}. Signal weights adjusted accordingly.`}
+      title={`Market regime: ${s.label}.`}
     >
       <span>{s.emoji}</span>
       {s.label}

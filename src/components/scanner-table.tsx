@@ -13,48 +13,16 @@
 // labelled-row TradeCard (rich detail per stock) rather than competing
 // with it.
 //
-// Columns: Symbol · Sector · Rec · Score · Price · Day % · R:R · Catalysts
-//   - Catalysts column shows the count + star confidence, not the chips
-//     themselves (the trade card is where the chips live).
-//   - R:R is hidden text "—" when no risk packet, so the column doesn't
-//     collapse and rows stay aligned.
+// Columns: Symbol · Sector · Risk · Swings/yr · Price · Day % · Events
+//   - Swings/yr is the number behind the risk label ("—" without a label).
+//   - Events counts recent events (earnings, insiders, upgrades). The trade
+//     card shows what they are.
 
 import { useStore, type ScannerStock } from "@/hooks/use-store";
+import { RiskBadge } from "./risk-label";
 
 interface Props {
   stocks: ScannerStock[];
-}
-
-function recColor(rec: ScannerStock["analysis"]["recommendation"]): string {
-  switch (rec) {
-    case "STRONG BUY":
-      return "text-emerald-300 font-bold";
-    case "BUY":
-      return "text-emerald-400";
-    case "HOLD":
-      return "text-slate-400";
-    case "SELL":
-      return "text-rose-400";
-    case "STRONG SELL":
-      return "text-rose-300 font-bold";
-  }
-}
-
-/**
- * Map a -100..+100 composite score to the same red→yellow→green hue
- * used by `ScoreGauge` in the detailed card, so the two views stay
- * visually consistent.
- */
-function scoreColor(score: number): string {
-  const clamped = Math.max(-100, Math.min(100, score));
-  const normalized = (clamped + 100) / 200; // 0..1
-  const hue = normalized * 120; // 0 = red, 60 = yellow, 120 = green
-  return `hsl(${hue}, 80%, 55%)`;
-}
-
-/** "+62", "0", "-30" — explicit + for positives, native - for negatives. */
-function formatSignedScore(score: number): string {
-  return `${score > 0 ? "+" : ""}${score.toFixed(0)}`;
 }
 
 export function ScannerTable({ stocks }: Props) {
@@ -77,12 +45,11 @@ export function ScannerTable({ stocks }: Props) {
           <tr className="bg-white/[0.03] text-slate-500 uppercase tracking-wider text-[9px]">
             <th className="text-left px-2 py-1.5 font-semibold">Sym</th>
             <th className="text-left px-2 py-1.5 font-semibold">Sector</th>
-            <th className="text-left px-2 py-1.5 font-semibold">Rec</th>
-            <th className="text-right px-2 py-1.5 font-semibold">Score</th>
+            <th className="text-left px-2 py-1.5 font-semibold">Risk</th>
+            <th className="text-right px-2 py-1.5 font-semibold">Swings/yr</th>
             <th className="text-right px-2 py-1.5 font-semibold">Price</th>
             <th className="text-right px-2 py-1.5 font-semibold">Day %</th>
-            <th className="text-right px-2 py-1.5 font-semibold">R:R</th>
-            <th className="text-right px-2 py-1.5 font-semibold">Cat.</th>
+            <th className="text-right px-2 py-1.5 font-semibold">Events</th>
           </tr>
         </thead>
         <tbody>
@@ -90,9 +57,7 @@ export function ScannerTable({ stocks }: Props) {
             const a = stock.analysis;
             const owned = ownedSet.has(stock.symbol);
             const dayChange = a.dayChange ?? 0;
-            const score = a.compositeScore ?? 0;
-            const rr = a.risk?.riskReward;
-            const catCount = a.catalysts?.confidence ?? 0;
+            const eventCount = a.catalysts?.confidence ?? 0;
             return (
               <tr
                 key={stock.symbol}
@@ -114,14 +79,11 @@ export function ScannerTable({ stocks }: Props) {
                   )}
                 </td>
                 <td className="px-2 py-1.5 text-slate-400">{stock.sector}</td>
-                <td className={`px-2 py-1.5 ${recColor(a.recommendation)}`}>
-                  {a.recommendation}
+                <td className="px-2 py-1.5">
+                  <RiskBadge fallRisk={a.fallRisk} />
                 </td>
-                <td
-                  className="px-2 py-1.5 text-right font-mono font-bold"
-                  style={{ color: scoreColor(score) }}
-                >
-                  {formatSignedScore(score)}
+                <td className="px-2 py-1.5 text-right font-mono">
+                  {a.fallRisk ? `${a.fallRisk.yearlySwingPct.toFixed(0)}%` : "—"}
                 </td>
                 <td className="px-2 py-1.5 text-right font-mono">
                   ${(a.price ?? 0).toFixed(2)}
@@ -132,11 +94,8 @@ export function ScannerTable({ stocks }: Props) {
                   {dayChange >= 0 ? "+" : ""}
                   {dayChange.toFixed(1)}%
                 </td>
-                <td className="px-2 py-1.5 text-right text-cyan-400 font-mono">
-                  {rr && rr > 0 ? `${rr.toFixed(1)}×` : "—"}
-                </td>
-                <td className="px-2 py-1.5 text-right text-amber-300/90">
-                  {catCount > 0 ? "★".repeat(catCount) : "—"}
+                <td className="px-2 py-1.5 text-right font-mono">
+                  {eventCount > 0 ? eventCount : "—"}
                 </td>
               </tr>
             );

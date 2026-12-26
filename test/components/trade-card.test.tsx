@@ -45,6 +45,7 @@ function makeStock(overrides: Partial<ScannerStock> = {}): ScannerStock {
 }
 
 const FULL_ANALYSIS = makeAnalysis({
+  fallRisk: { level: "high", yearlySwingPct: 48 },
   risk: {
     atr: 5,
     entry: 432,
@@ -141,10 +142,8 @@ describe("TradeCard", () => {
     render(<TradeCard stock={stock} portfolioValueUsd={50_000} />);
     expect(screen.getByText("NVDA")).toBeInTheDocument();
     expect(screen.getByText("Technology")).toBeInTheDocument();
-    expect(screen.getByText(/STRONG BUY/)).toBeInTheDocument();
-    expect(screen.getByText(/Regime: ranging/)).toBeInTheDocument();
-    // ranging + STRONG BUY = fit ✓
-    expect(screen.getByLabelText(/regime fits signal/)).toBeInTheDocument();
+    expect(screen.getByText("High risk")).toBeInTheDocument();
+    expect(screen.getByText(/Market: ranging/)).toBeInTheDocument();
     expect(screen.getByText(/sector-wide selloff/i)).toBeInTheDocument();
     // Rich inline catalyst chips:
     //   📅 Earnings 12d BMO · 👥 3 insiders ($450k) · ⬆ Morgan Stanley: Hold→Overweight
@@ -162,8 +161,8 @@ describe("TradeCard", () => {
     expect(
       screen.getByText(/🌊 Sector dip — Semis -8% week/)
     ).toBeInTheDocument();
-    expect(screen.getByText(/R:R 3.0×/)).toBeInTheDocument();
-    // Signals row: top-3 technical signals.
+    expect(screen.getByText("$409.00 (5.3% below the price)")).toBeInTheDocument();
+    // Chart row: top-3 chart readings.
     expect(screen.getByText(/RSI Neutral/)).toBeInTheDocument();
     expect(screen.getByText(/Below Lower Bollinger/)).toBeInTheDocument();
     expect(screen.getByText(/MACD Bullish/)).toBeInTheDocument();
@@ -316,10 +315,10 @@ describe("TradeCard", () => {
     expect(screen.getByText(/🛡 unusual puts/)).toBeInTheDocument();
   });
 
-  it("hides the signals row when no signals are present", () => {
+  it("hides the chart row when no readings are present", () => {
     const stock = makeStock({ analysis: makeAnalysis({ signals: [] }) });
     render(<TradeCard stock={stock} portfolioValueUsd={50_000} />);
-    expect(screen.queryByText(/^Signals$/)).toBeNull();
+    expect(screen.queryByText(/^Chart$/)).toBeNull();
   });
 
   it("hides each row when its data is absent", () => {
@@ -331,33 +330,23 @@ describe("TradeCard", () => {
     expect(screen.queryByText(/Catalysts/)).toBeNull();
     expect(screen.queryByText(/Options/)).toBeNull();
     expect(screen.queryByText(/Diagnosis/)).toBeNull();
-    expect(screen.queryByText(/Entry\/Stop/)).toBeNull();
+    expect(screen.queryByText(/^Stop$/)).toBeNull();
     expect(screen.queryByText(/^Size/)).toBeNull();
-    expect(screen.queryByText(/Confidence/)).toBeNull();
     // Header + copy button still render.
     expect(screen.getByText("NVDA")).toBeInTheDocument();
     expect(screen.getByText("Copy ticket")).toBeInTheDocument();
   });
 
-  it("shows the ⚠ icon when regime is a headwind", () => {
-    const headwindAnalysis = makeAnalysis({
-      recommendation: "STRONG BUY",
-      regime: {
-        regime: "trending_down",
-        meanReversionMultiplier: 1,
-        momentumMultiplier: 1,
-        buyMultiplier: 1,
-        sellMultiplier: 1,
-      },
-    });
+  it("shows no stop when the stored stop is not below the price", () => {
+    const risk = { atr: 5, entry: 50, stop: 50, stopMethod: "atr" as const, target: 50, riskReward: 0 };
     render(
       <TradeCard
-        stock={makeStock({ analysis: headwindAnalysis })}
+        stock={makeStock({ analysis: makeAnalysis({ risk }) })}
         portfolioValueUsd={50_000}
       />
     );
-    expect(screen.getByLabelText(/regime warning/)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/regime fits signal/)).toBeNull();
+    expect(screen.queryByText(/^Stop$/)).toBeNull();
+    expect(screen.queryByText(/^Size$/)).toBeNull();
   });
 
   it("marks the position OWNED when the symbol is in the portfolio", () => {
@@ -401,9 +390,10 @@ describe("TradeCard", () => {
       expect(toast.success).toHaveBeenCalledWith("Trade ticket copied");
     });
     const text = writeText.mock.calls[0][0] as string;
-    expect(text).toMatch(/NVDA — STRONG BUY/);
+    expect(text).toMatch(/NVDA at \$432\.00: High risk/);
     expect(text).toMatch(/Why:.*selloff/i);
-    expect(text).toMatch(/Entry \/ Stop \/ Target/);
+    expect(text).toMatch(/Stop: \$409\.00/);
+    expect(text).not.toMatch(/target|R:R|\bbuy\b/i);
     expect(text).toMatch(/Size:.*shares/);
     // stopPropagation worked — view did NOT change.
     expect(useStore.getState().view).toBe("scanner");
@@ -458,8 +448,8 @@ describe("TradeCard", () => {
     });
     // $1000 portfolio, 1% = $10 risk budget; $50/share risk → 0.2 shares.
     render(<TradeCard stock={stock} portfolioValueUsd={1000} />);
-    // Entry row still renders (risk is intact); size row should not.
-    expect(screen.getByText(/R:R 4.0×/)).toBeInTheDocument();
+    // The stop still shows; the size row should not.
+    expect(screen.getByText(/\$150\.00/)).toBeInTheDocument();
     expect(screen.queryByText(/portfolio$/)).toBeNull();
   });
 

@@ -2,7 +2,7 @@
 
 Phases that have shipped. The active roadmap lives in `IMPLEMENTATION_PLAN.md` — when an upcoming phase is finished, **move its section here** so the active plan stays focused on what's still to do.
 
-**Done so far:** Phases 0 through 14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15b.4 + 15c + 15c.1 + 16 (~56 days of build time).
+**Done so far:** Phases 0 through 14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15b.4 + 15c + 15c.1 + 16 + 16.2 (~57 days of build time).
 
 ---
 
@@ -1101,3 +1101,46 @@ Under budget because the iteration loop terminated after 1 attempt when we hit t
 **Checked:** replaying July 2025 – June 2026 through paper trading, with random gaps as if the app was off, gave exactly the backtest's result: 251 days, 117 closed trades, $0 difference on every day.
 
 ### Effort: **~1 day.**
+
+---
+
+## Phase 16.2 — Risk label instead of BUY and SELL ✅ DONE
+
+**Why this exists:** the goal was BUY and SELL labels that work, proven by a backtest. We looked for signals that pass, and none did. One other label did pass: how likely a stock is to fall sharply.
+
+### What was tested
+
+About 60 ideas on companies that were in the S&P 500 at the time, 2010-2026: chart signals, value, quality, momentum, blends used by professional firms, machine learning and market timing. Then 32 more checks on Kenneth French's free data from Dartmouth College, which also covers mid-size companies. The rules and pass marks were written down before each test.
+
+- **No BUY or SELL signal passed.** On the Dartmouth data 0 of 32 checks passed. For mid-size companies the best of the 8 BUY signals since 2010 had t = 1.0; the pass mark was 2, and 3 since 1990. Several of these signals worked well before 1990.
+- **Closest BUY signal:** company quality, about 2% a year ahead of the average stock (t = 2.4, pass mark 3). About half of that lead came from which sectors it picked.
+
+**Corrects earlier entries in this file.** Phase 15b.4 lists momentum returns of +35%, +36% and +54%. The watchlist behind those numbers was picked in 2026, so they were hindsight. On companies picked fairly, momentum did not pass. The paper trading from Phase 16 keeps running as a check on new prices.
+
+### What passed
+
+The label uses the size of daily price changes over the last 126 trading days, scaled to a year. The cut-offs (20% and 35%) were set on 2010-2021. The years 2022-2026 were kept apart to check them.
+
+Share of cases that closed 20% or more lower within the next 63 trading days:
+
+| | Low | Medium | High |
+|---|---|---|---|
+| 2010-2015 | 2.0% | 7.8% | 16.8% |
+| 2016-2021 | 6.3% | 9.4% | 10.7% |
+| 2022-2026 (check) | 2.3% | 9.7% | 23.7% |
+
+**Limits:** Medium and High were close together in 2016-2021. High risk stocks did not earn less on average. Only S&P 500 companies were tested, while the watchlist also holds smaller ones.
+
+**Shipped:**
+- **`src/lib/fall-risk.ts`** (pure) — the label. No label when there are fewer than 100 daily changes.
+- **`src/components/risk-label.tsx`** — the badge and all wording about what it means.
+- The scanner, trade card and detail page show the risk label. The recommendation, score, target price, reward-to-risk ratio and red/green chart signals are gone. Sorting is by risk or day change.
+- **`src/lib/position-notice.ts`** and **`position-alerts.ts`** — "Down 16% since you bought", once per position. These replace the buy alerts and the sell signals based on the score.
+- **Fixed:** phone alerts could never be sent. Their titles started with an emoji, which Node refuses in an HTTP header.
+- **Removed:** the backtest evidence banner and its API route, and the regime ✓/⚠ mark. Both judged BUY and SELL labels that no longer exist.
+
+**Unchanged:** the score and recommendation are still calculated for the backtest, paper trading and the audit log. Old records stay readable. No database change.
+
+**Tests:** 1135 tests. Coverage 98.55 / 93.05 / 96.54 / 98.55. A guard test fails if BUY, SELL, a target price or similar advice appears on the scanner, detail or portfolio page. Running the shipped code over the research data gives exactly the table above.
+
+### Effort: **~1 day** (plus the research).

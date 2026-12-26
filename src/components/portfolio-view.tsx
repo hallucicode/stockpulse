@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useStore } from "@/hooks/use-store";
 import { executeRemove, executeSell } from "@/hooks/use-data";
-import { ScoreGauge } from "./indicators";
 import { log } from "@/lib/logger";
 import { toast } from "sonner";
 
@@ -178,10 +177,10 @@ export function PortfolioView() {
     try {
       await executeSell(id);
       setPortfolio(portfolio.filter((p) => p.id !== id));
-      toast.success(`Sold ${symbol} position`);
+      toast.success(`Closed ${symbol} position`);
     } catch (err) {
       log.warn("portfolio-view", "sell.failure", { id, symbol, error: err });
-      toast.error("Failed to sell position");
+      toast.error("Failed to close position");
     }
   };
 
@@ -249,7 +248,7 @@ export function PortfolioView() {
         <div className="text-center py-12 text-slate-500">
           <div className="text-3xl mb-2">No positions yet</div>
           <div className="text-sm mb-4">
-            Go to the Scanner to find buy opportunities
+            Go to the Scanner to look up a stock
           </div>
           <button
             onClick={() => setView("scanner")}
@@ -300,27 +299,26 @@ export function PortfolioView() {
                 </div>
               </div>
 
-              {/* Sell signal alert */}
-              {p.sellSignal && (
-                <div className="mt-2 flex justify-between items-center bg-rose-500/[0.08] rounded-md px-2.5 py-1.5">
-                  <div className="text-[11px] text-rose-400 font-semibold">
-                    {p.sellSignal.urgency === "high" ? "🚨" : "⚠️"}{" "}
-                    {p.sellSignal.reason}
+              {/* Price notice */}
+              {p.notice && (
+                <div className="mt-2 flex justify-between items-center bg-white/[0.04] rounded-md px-2.5 py-1.5">
+                  <div className="text-[11px] text-slate-300 font-semibold">
+                    {p.notice.text}
                   </div>
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       handleSell(p.id, p.symbol);
                     }}
-                    className="px-3 py-1 rounded-md text-[11px] font-semibold bg-rose-500/10 border border-rose-500/30 text-rose-400 cursor-pointer hover:bg-rose-500/20 transition-colors"
+                    className="px-3 py-1 rounded-md text-[11px] font-semibold bg-white/[0.03] border border-white/10 text-slate-400 cursor-pointer hover:bg-white/[0.06] hover:text-slate-300 transition-colors"
                   >
-                    Sell
+                    Close position
                   </button>
                 </div>
               )}
 
               {/* Normal state — remove button */}
-              {!p.sellSignal && (
+              {!p.notice && (
                 <div className="mt-2 flex justify-between items-center">
                   <div />
                   <button

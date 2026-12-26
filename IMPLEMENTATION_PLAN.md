@@ -97,6 +97,7 @@ Phases 0 through 13 have shipped (plus the 9.5 / 11.x sub-phases for ESLint, vit
 - Phase 15c — Backtest: metrics, per-signal attribution, weight tuner
 - Phase 15c.1 — UI honesty: backtest evidence banner on the scanner
 - Phase 16 — Paper trading for the momentum strategy *(now in its waiting period)*
+- Phase 16.2 — Risk label instead of BUY and SELL
 
 Each carries a "Deferred" sub-section — those deferrals are either folded into the relevant upcoming phase below or live in the "Unscheduled — open backlog" section at the bottom of this file.
 
@@ -333,6 +334,9 @@ Per the "default to skepticism" principle in the Guiding Principles section:
 - Soft-delete vs hard-delete: keep the row but mark `inactive`, so historical recommendations stay readable.
 
 ### Score refinement (will be revisited after Phase 15 backtest)
+- **Read Phase 16.2 in `DONE.md` first.** About 60 signals were tested and none passed. A new one is shown to the user only after it passes a test whose rules were written down beforehand.
+- **Score clean-up:** the score and recommendation now feed only the backtest and the audit log. `scoreToRecommendation` still exists in several copies (analysts, insiders, diagnosis, regime, options); merge them or retire the score.
+- **Check the risk label on smaller companies.** It was tested on S&P 500 members only.
 - Major-firm-vs-other weighting for analyst actions (Goldman / MS heavier than regional).
 - Insider *sells* as a signal (currently only cluster buys nudge the score).
 - Soft fundamentals warnings (P/E > 100, recent reverse split) — gentler than the hard veto.
@@ -386,7 +390,7 @@ Per the "default to skepticism" principle in the Guiding Principles section:
 
 ## Total timeline
 
-**Done so far:** ~56 days of build time across Phases 0–14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15b.4 + 15c + 15c.1 + 16. Per-phase effort breakdowns live in [`DONE.md`](./DONE.md).
+**Done so far:** ~57 days of build time across Phases 0–14 + 15a + 15b + 15b.1 + 15b.2 + 15b.3 + 15b.4 + 15c + 15c.1 + 16 + 16.2. Per-phase effort breakdowns live in [`DONE.md`](./DONE.md).
 
 ### 🚧 Remaining (priority order)
 

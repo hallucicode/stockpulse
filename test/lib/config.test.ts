@@ -3,7 +3,8 @@ import {
   INDICATOR_CONFIG,
   SCORING_WEIGHTS,
   RECOMMENDATION_THRESHOLDS,
-  SELL_SIGNAL_CONFIG,
+  POSITION_NOTICE_CONFIG,
+  FALL_RISK_CONFIG,
   FETCHER_CONFIG,
   RISK_CONFIG,
   EARNINGS_CONFIG,
@@ -44,9 +45,18 @@ describe("config", () => {
     expect(sell).toBeGreaterThan(strongSell);
   });
 
-  it("sell signal config uses sane signs", () => {
-    expect(SELL_SIGNAL_CONFIG.hardStopLossPct).toBeLessThan(0);
-    expect(SELL_SIGNAL_CONFIG.takeProfitPct).toBeGreaterThan(0);
+  it("position notice config uses sane signs", () => {
+    expect(POSITION_NOTICE_CONFIG.lossPct).toBeLessThan(0);
+    expect(POSITION_NOTICE_CONFIG.gainPct).toBeGreaterThan(0);
+  });
+
+  it("risk label config: observed rates rise from low to high without overlap", () => {
+    const { low, medium, high } = FALL_RISK_CONFIG.evidence.fellPer100;
+    for (const [from, to] of [low, medium, high]) expect(from).toBeLessThan(to);
+    expect(low[1]).toBeLessThan(medium[0]);
+    expect(medium[1]).toBeLessThan(high[0]);
+    expect(FALL_RISK_CONFIG.mediumFromPct).toBeLessThan(FALL_RISK_CONFIG.highFromPct);
+    expect(FALL_RISK_CONFIG.minReturns).toBeLessThanOrEqual(FALL_RISK_CONFIG.windowDays);
   });
 
   it("risk config: stop fractions sit in (0, 1)", () => {

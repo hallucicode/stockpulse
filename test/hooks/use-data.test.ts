@@ -31,9 +31,6 @@ describe("useDataFetcher", () => {
           mockResponse({ stocks: [{ symbol: "A" }], lastUpdated: "T" })
         );
       }
-      if (url === "/api/backtest/tier-expectancy") {
-        return Promise.resolve(mockResponse({ error: "none" }, false, 404));
-      }
       return Promise.resolve(mockResponse([{ id: "p1" }]));
     });
     global.fetch = fetchMock as any;
@@ -44,76 +41,6 @@ describe("useDataFetcher", () => {
       expect(useStore.getState().portfolio.length).toBe(1);
     });
     expect(useStore.getState().scannerLastUpdated).toBe("T");
-  });
-
-  it("fetches tier expectancy on mount and populates the store", async () => {
-    const tiersPayload = {
-      tiers: {
-        STRONG_BUY: {
-          tradeCount: 10,
-          winRate: 0.4,
-          expectancy: -47,
-          avgWin: 100,
-          avgLoss: -80,
-          totalPL: -470,
-        },
-        BUY: {
-          tradeCount: 5,
-          winRate: 0.6,
-          expectancy: 20,
-          avgWin: 80,
-          avgLoss: -40,
-          totalPL: 100,
-        },
-        HOLD: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
-        SELL: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
-        STRONG_SELL: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
-      },
-      sourceRunId: "run-xyz",
-    };
-    const fetchMock = vi.fn().mockImplementation((url: string) => {
-      if (url === "/api/scanner")
-        return Promise.resolve(mockResponse({ stocks: [] }));
-      if (url === "/api/backtest/tier-expectancy")
-        return Promise.resolve(mockResponse(tiersPayload));
-      return Promise.resolve(mockResponse([]));
-    });
-    global.fetch = fetchMock as any;
-
-    renderHook(() => useDataFetcher());
-    await waitFor(() => {
-      expect(useStore.getState().tierExpectancy).not.toBeNull();
-    });
-    const s = useStore.getState();
-    expect(s.tierExpectancy?.STRONG_BUY.expectancy).toBe(-47);
-    expect(s.tierExpectancySourceRunId).toBe("run-xyz");
-  });
-
-  it("leaves tier expectancy null when the API returns 404 (no runs yet)", async () => {
-    useStore.setState({
-      tierExpectancy: {
-        STRONG_BUY: { tradeCount: 1, winRate: 1, expectancy: 10, avgWin: 10, avgLoss: 0, totalPL: 10 },
-        BUY: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
-        HOLD: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
-        SELL: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
-        STRONG_SELL: { tradeCount: 0, winRate: NaN, expectancy: 0, avgWin: 0, avgLoss: 0, totalPL: 0 },
-      },
-      tierExpectancySourceRunId: "stale-run",
-    });
-    const fetchMock = vi.fn().mockImplementation((url: string) => {
-      if (url === "/api/scanner")
-        return Promise.resolve(mockResponse({ stocks: [] }));
-      if (url === "/api/backtest/tier-expectancy")
-        return Promise.resolve(mockResponse({ error: "none" }, false, 404));
-      return Promise.resolve(mockResponse([]));
-    });
-    global.fetch = fetchMock as any;
-
-    renderHook(() => useDataFetcher());
-    await waitFor(() => {
-      expect(useStore.getState().tierExpectancy).toBeNull();
-    });
-    expect(useStore.getState().tierExpectancySourceRunId).toBeNull();
   });
 
   it("handles legacy array shape from scanner", async () => {
@@ -154,26 +81,22 @@ describe("useDataFetcher", () => {
     const fetchMock = vi.fn().mockImplementation((url: string) => {
       if (url === "/api/scanner")
         return Promise.resolve(mockResponse({ stocks: [] }));
-      if (url === "/api/backtest/tier-expectancy")
-        return Promise.resolve(mockResponse({ error: "none" }, false, 404));
       return Promise.resolve(mockResponse([]));
     });
     global.fetch = fetchMock as any;
 
     renderHook(() => useDataFetcher());
-    // Initial 3 fetches (scanner + portfolio + tier-expectancy).
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    const initialCount = fetchMock.mock.calls.length;
+    // Scanner + portfolio on load, then both again after 30 seconds.
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
-    // Poll adds scanner + portfolio again but NOT tier-expectancy —
-    // that's fetched once on mount only.
-    expect(fetchMock.mock.calls.length).toBe(initialCount + 2);
-    const polledUrls = fetchMock.mock.calls
-      .slice(initialCount)
-      .map((c) => c[0]);
-    expect(polledUrls).not.toContain("/api/backtest/tier-expectancy");
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/scanner",
+      "/api/portfolio",
+      "/api/scanner",
+      "/api/portfolio",
+    ]);
   });
 });
 

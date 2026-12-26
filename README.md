@@ -2,16 +2,17 @@
 
 [![CI](https://github.com/hallucicode/stockpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/hallucicode/stockpulse/actions/workflows/ci.yml)
 
-A personal app for catching tops and bottoms on volatile stocks using technical analysis signals. Built with Next.js, Prisma (SQLite), and Yahoo Finance.
+A personal app for following US stocks: news, earnings dates, chart readings, your own positions, and a tested label for how risky a stock is. Built with Next.js, Prisma (SQLite), and Yahoo Finance.
 
 ## What It Does
 
-1. **Scanner** — Ranks volatile stocks by composite buy/sell score using RSI, Bollinger Bands, MACD, SMA crossovers, volume analysis, and mean-reversion momentum
-2. **Buy Signals** — Recommends when to buy based on combined technical indicators (score -100 to +100)
-3. **Portfolio Tracker** — Tracks all owned positions with live P&L calculations
-4. **Sell Signals** — Recommends when to sell (stop loss at -15%, take profit at +25%, bearish signal detection)
-5. **Easy Removal** — One-click to remove/close any position
-6. **Push Notifications** — Optional alerts via ntfy.sh (free, no signup)
+1. **Scanner** — Lists stocks with a Low, Medium or High risk label, plus news, upcoming events and chart readings
+2. **Portfolio Tracker** — Tracks all owned positions with live P&L calculations
+3. **Price Notices** — Tells you when a stock you hold is down 15% or up 25% since you bought it
+4. **Easy Removal** — One-click to remove/close any position
+5. **Push Notifications** — Optional price notices via ntfy.sh (free, no signup)
+
+**It gives no buy or sell advice.** About 60 buy and sell signals were tested and none passed. See Phase 16.2 in [`DONE.md`](./DONE.md).
 
 ## Quick Start
 
@@ -50,10 +51,10 @@ stockpulse/
 │   │       └── trade/route.ts     # POST buy/sell/remove
 │   ├── components/
 │   │   ├── scanner-view.tsx   # Stock scanner with filters/sorting
-│   │   ├── portfolio-view.tsx # Positions, P&L, sell signals
+│   │   ├── portfolio-view.tsx # Positions, P&L, price notices
 │   │   ├── detail-view.tsx    # Single stock deep-dive
 │   │   ├── sparkline.tsx      # Mini chart component
-│   │   └── indicators.tsx     # ScoreGauge, SignalBadge, etc.
+│   │   └── indicators.tsx     # SignalBadge
 │   ├── hooks/
 │   │   ├── use-store.ts   # Zustand global state
 │   │   └── use-data.ts    # Data fetching + trade actions
@@ -89,14 +90,28 @@ Uses [ntfy.sh](https://ntfy.sh) — completely free, no signup required:
 3. Install the ntfy app on your phone and subscribe to that topic
 4. Run the alert checker: `npm run cron:alerts`
 
-For automatic alerts during market hours, add to crontab:
+Each position gets at most one notice for a loss and one for a gain.
+
+For automatic notices during market hours, add to crontab:
 ```
 */5 9-16 * * 1-5 cd /path/to/stockpulse && npx tsx src/lib/cron-alerts.ts
 ```
 
-## Technical Analysis Signals
+## Risk Label
 
-The composite score (-100 to +100) combines:
+Based on how much a stock's daily price moved over the last 126 trading days, scaled to a year.
+
+| Label | Yearly price swings | S&P 500 stocks that fell 20% or more within three months, 2010 to 2026 |
+|-------|---------------------|------------------------------------------------------------------------|
+| Low | Under 20% | 2 to 6 out of 100 |
+| Medium | 20% to 35% | 8 to 10 out of 100 |
+| High | 35% or more | 11 to 24 out of 100 |
+
+The label warns about sharp falls. It doesn't say whether a stock will go up. Stocks outside the S&P 500 weren't tested.
+
+## Composite Score (backtest only)
+
+The app still calculates a score from -100 to +100 for the backtest and the audit log. It isn't shown on the scanner, because it did no better than chance. It combines:
 
 | Indicator | Buy Signal | Sell Signal | Weight |
 |-----------|-----------|-------------|--------|
@@ -106,12 +121,6 @@ The composite score (-100 to +100) combines:
 | Volume Spike | Capitulation (2x avg + down day) | — | +15 |
 | SMA Cross | SMA20 > SMA50, price above | SMA20 < SMA50, price below | ±10 |
 | MACD | Positive histogram | Negative histogram | ±10 |
-
-Sell signals for positions:
-- **Stop Loss**: Position down > 15% → high urgency
-- **Take Profit**: Position up > 25% → medium urgency
-- **Bearish Score**: Composite score ≤ -40 → high urgency
-- **RSI Overbought**: RSI > 75 with gains → medium urgency
 
 ## Claude Code Prompts
 

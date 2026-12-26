@@ -82,6 +82,21 @@ export interface RiskLevels {
   riskReward: number; // (target - entry) / (entry - stop)
 }
 
+// Low / Medium / High risk of a sharp fall. See `fall-risk.ts`.
+export type FallRiskLevel = "low" | "medium" | "high";
+
+export interface FallRisk {
+  level: FallRiskLevel;
+  /** Standard deviation of daily price changes, scaled to a year, in %. */
+  yearlySwingPct: number;
+}
+
+// Price notice for a held stock. See `position-notice.ts`.
+export interface PositionNotice {
+  kind: "loss" | "gain";
+  text: string;
+}
+
 export interface Analysis {
   symbol: string;
   price: number;
@@ -98,11 +113,16 @@ export interface Analysis {
   weekChange: number;
   monthChange: number;
   avgDailyVolatility: number;
+  // Score and recommendation did no better than chance in our tests. They
+  // feed the backtest and the audit log, and are not shown to the user.
   compositeScore: number; // -100 (strong sell) to +100 (strong buy)
   recommendation: "STRONG BUY" | "BUY" | "HOLD" | "SELL" | "STRONG SELL";
   signals: TechnicalSignal[];
   // Phase 1 — optional for backward compatibility with cached entries.
   risk?: RiskLevels;
+  // Missing on cached entries written before the label existed, and on stocks
+  // with too little price history.
+  fallRisk?: FallRisk;
   // Phase 3 — optional; null/undefined means "no known upcoming earnings".
   earnings?: EarningsInfo;
   // Phase 1.5 — quality-gate veto. When set, the stock is hidden from the
@@ -330,10 +350,10 @@ export interface PositionWithPL {
   pl: number;
   plPct: number;
   status: "open" | "closed";
-  sellSignal?: { reason: string; urgency: "low" | "medium" | "high" };
+  notice?: PositionNotice;
 }
 
 // ─── Scanner ───
 
-export type SortOption = "score" | "dayChange" | "volatility" | "price";
+export type SortOption = "lowRisk" | "highRisk" | "dayChange";
 export type SectorFilter = "All" | string;

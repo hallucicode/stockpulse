@@ -1,6 +1,5 @@
 import { create } from "zustand";
-import type { Analysis, PositionWithPL, Regime } from "@/types";
-import type { TierExpectancy } from "@/lib/tier-expectancy";
+import type { Analysis, PositionWithPL, Regime, SortOption } from "@/types";
 
 export interface NewsHealth {
   lastIngestAt: string | null;
@@ -38,8 +37,8 @@ interface AppState {
     vetoedCount?: number
   ) => void;
   setScannerLoading: (v: boolean) => void;
-  sortBy: "score" | "dayChange" | "volatility";
-  setSortBy: (v: "score" | "dayChange" | "volatility") => void;
+  sortBy: SortOption;
+  setSortBy: (v: SortOption) => void;
   sectorFilter: string;
   setSectorFilter: (v: string) => void;
 
@@ -52,17 +51,6 @@ interface AppState {
   portfolioLoading: boolean;
   setPortfolio: (data: PositionWithPL[]) => void;
   setPortfolioLoading: (v: boolean) => void;
-
-  // Observed per-tier expectancy from the most-recent stored backtest.
-  // Null when there is no backtest run yet (e.g. first-time use) or when
-  // the fetch failed; consumers hide the inline evidence in that case
-  // rather than showing zero-values that would misrepresent the state.
-  tierExpectancy: TierExpectancy | null;
-  tierExpectancySourceRunId: string | null;
-  setTierExpectancy: (
-    tiers: TierExpectancy | null,
-    sourceRunId: string | null
-  ) => void;
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -85,7 +73,7 @@ export const useStore = create<AppState>((set) => ({
       vetoedCount: vetoedCount ?? 0,
     }),
   setScannerLoading: (v) => set({ scannerLoading: v }),
-  sortBy: "score",
+  sortBy: "lowRisk",
   setSortBy: (v) => set({ sortBy: v }),
   sectorFilter: "All",
   setSectorFilter: (v) => set({ sectorFilter: v }),
@@ -97,9 +85,4 @@ export const useStore = create<AppState>((set) => ({
   portfolioLoading: true,
   setPortfolio: (data) => set({ portfolio: data, portfolioLoading: false }),
   setPortfolioLoading: (v) => set({ portfolioLoading: v }),
-
-  tierExpectancy: null,
-  tierExpectancySourceRunId: null,
-  setTierExpectancy: (tiers, sourceRunId) =>
-    set({ tierExpectancy: tiers, tierExpectancySourceRunId: sourceRunId }),
 }));

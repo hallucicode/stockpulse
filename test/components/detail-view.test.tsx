@@ -82,14 +82,14 @@ describe("DetailView", () => {
     expect(screen.getByText("Stock not found")).toBeInTheDocument();
   });
 
-  it("renders details for found stock and shows Buy button", () => {
+  it("renders details for found stock and offers to add shares", () => {
     useStore.setState({
       selectedSymbol: "AAA",
       scannerData: [makeStock("AAA", { compositeScore: 50 })],
     });
     render(<DetailView />);
     expect(screen.getByText("AAA")).toBeInTheDocument();
-    expect(screen.getByText(/Buy/)).toBeInTheDocument();
+    expect(screen.getByText("Add 10 shares to portfolio ($1000)")).toBeInTheDocument();
   });
 
   it("Back navigates to scanner when not owned", () => {
@@ -137,7 +137,7 @@ describe("DetailView", () => {
       scannerData: [makeStock("AAA", { compositeScore: 50 })],
     });
     render(<DetailView />);
-    fireEvent.click(screen.getByText(/Buy ~/));
+    fireEvent.click(screen.getByText(/Add 10 shares/));
     await waitFor(() => {
       expect(executeBuy).toHaveBeenCalled();
       expect(useStore.getState().portfolio.length).toBe(1);
@@ -151,7 +151,7 @@ describe("DetailView", () => {
       scannerData: [makeStock("AAA", { compositeScore: 50 })],
     });
     render(<DetailView />);
-    fireEvent.click(screen.getByText(/Buy ~/));
+    fireEvent.click(screen.getByText(/Add 10 shares/));
     await waitFor(() => expect(executeBuy).toHaveBeenCalled());
   });
 
@@ -188,7 +188,7 @@ describe("DetailView", () => {
       ],
     });
     render(<DetailView />);
-    fireEvent.click(screen.getByText(/Sell All AAA/));
+    fireEvent.click(screen.getByText("Close all AAA positions"));
     await waitFor(() => {
       expect(executeSell).toHaveBeenCalledTimes(2);
       expect(useStore.getState().portfolio.length).toBe(0);
@@ -216,7 +216,7 @@ describe("DetailView", () => {
       ],
     });
     render(<DetailView />);
-    fireEvent.click(screen.getByText(/Sell All AAA/));
+    fireEvent.click(screen.getByText("Close all AAA positions"));
     await waitFor(() => expect(executeSell).toHaveBeenCalled());
   });
 
@@ -349,22 +349,49 @@ describe("DetailView", () => {
     );
   });
 
-  it("renders various recommendation/score colors and indicators", () => {
-    const cases = [
-      { compositeScore: 50, dayChange: -1, rsi: 25, price: 89, macdHistogram: -1 }, // strong buy color, low RSI, at lower band
-      { compositeScore: 20, dayChange: 0, rsi: 50, price: 100 }, // emerald-300
-      { compositeScore: 0, dayChange: 0, rsi: 50, price: 100 }, // amber-400
-      { compositeScore: -20, dayChange: 0, rsi: 50, price: 100 }, // orange-400
-      { compositeScore: -50, dayChange: 0, rsi: 80, price: 111, macdHistogram: 1 }, // rose-400, high RSI, at upper band
-    ];
-    for (const c of cases) {
-      useStore.setState({
-        selectedSymbol: "X",
-        scannerData: [makeStock("X", c)],
-        portfolio: [],
-      });
-      const { unmount } = render(<DetailView />);
-      unmount();
-    }
+  it("shows the risk label with its tested rate", () => {
+    useStore.setState({
+      selectedSymbol: "AAA",
+      scannerData: [
+        makeStock("AAA", { fallRisk: { level: "high", yearlySwingPct: 45.4 } }),
+      ],
+    });
+    render(<DetailView />);
+    expect(screen.getByText("High risk")).toBeInTheDocument();
+    expect(screen.getByText(/11 to 24 out of 100/)).toBeInTheDocument();
+    expect(screen.getByText(/yearly price swings: 45%/)).toBeInTheDocument();
+  });
+
+  it("says so when there is no label yet", () => {
+    useStore.setState({
+      selectedSymbol: "AAA",
+      scannerData: [makeStock("AAA")],
+    });
+    render(<DetailView />);
+    expect(screen.getByText("No risk label")).toBeInTheDocument();
+    expect(screen.getByText(/isn't enough price history/)).toBeInTheDocument();
+  });
+
+  it("offers to add shares whatever the old score says", () => {
+    useStore.setState({
+      selectedSymbol: "AAA",
+      scannerData: [makeStock("AAA", { compositeScore: -80 })],
+    });
+    render(<DetailView />);
+    expect(screen.getByText(/Add 10 shares/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ price: 89, macdHistogram: -1, dayChange: -1 }, "At Lower Band", /Below zero/],
+    [{ price: 111, macdHistogram: 1 }, "At Upper Band", /Above zero/],
+    [{ price: 100, macdHistogram: 1 }, "Mid Range", /Above zero/],
+  ])("describes the chart: %o", (overrides, band, macd) => {
+    useStore.setState({
+      selectedSymbol: "X",
+      scannerData: [makeStock("X", overrides)],
+    });
+    render(<DetailView />);
+    expect(screen.getByText(band)).toBeInTheDocument();
+    expect(screen.getByText(macd)).toBeInTheDocument();
   });
 });

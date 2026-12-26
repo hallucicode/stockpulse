@@ -8,7 +8,7 @@ describe("useStore", () => {
       scannerData: [],
       scannerLoading: true,
       scannerLastUpdated: null,
-      sortBy: "score",
+      sortBy: "lowRisk",
       sectorFilter: "All",
       selectedSymbol: null,
       portfolio: [],

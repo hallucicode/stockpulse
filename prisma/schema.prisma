@@ -43,7 +43,7 @@ model Position {
 model Alert {
   id         String   @id @default(cuid())
   symbol     String
-  type       String   // "buy_signal" | "sell_signal" | "price_target" | "stop_loss"
+  type       String   // "position_loss" | "position_gain" (older rows: "buy_signal", "sell_signal", "price_target", "stop_loss")
   condition  String   // human-readable: "RSI below 30", "Price above $150"
   threshold  Float?
   triggered  Boolean  @default(false)

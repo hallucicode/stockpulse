@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import { useStore } from "@/hooks/use-store";
 import { executeBuy, executeSell } from "@/hooks/use-data";
-import { ScoreGauge, SignalBadge } from "./indicators";
+import { SignalBadge } from "./indicators";
+import { RiskBadge, RiskDetails } from "./risk-label";
 import { log } from "@/lib/logger";
 import { toast } from "sonner";
 
@@ -94,8 +95,7 @@ function NewsSection({ symbol, diagnosisRationale }: {
       )}
       {items && items.length === 0 && (
         <div className="text-[11px] text-slate-600 py-3">
-          No news in the last 30 days for this symbol. The technical signal is
-          standalone.
+          No news in the last 30 days for this symbol.
         </div>
       )}
       {items && items.length > 0 && (
@@ -158,22 +158,11 @@ export function DetailView() {
   const owned = portfolio.filter((p) => p.symbol === selectedSymbol);
   const suggestedShares = Math.max(1, Math.floor(1000 / a.price));
 
-  const recColor =
-    a.compositeScore >= 40
-      ? "text-emerald-400"
-      : a.compositeScore >= 15
-        ? "text-emerald-300"
-        : a.compositeScore > -15
-          ? "text-amber-400"
-          : a.compositeScore > -40
-            ? "text-orange-400"
-            : "text-rose-400";
-
   const handleBuy = async () => {
     setBuying(true);
     try {
       await executeBuy(selectedSymbol, suggestedShares, a.price);
-      toast.success(`Bought ${suggestedShares} shares of ${selectedSymbol}`);
+      toast.success(`Added ${suggestedShares} shares of ${selectedSymbol}`);
       // Refresh portfolio
       const res = await fetch("/api/portfolio");
       if (res.ok) setPortfolio(await res.json());
@@ -182,7 +171,7 @@ export function DetailView() {
         symbol: selectedSymbol,
         error: err,
       });
-      toast.error("Failed to buy");
+      toast.error("Failed to add the position");
     } finally {
       setBuying(false);
     }
@@ -194,13 +183,13 @@ export function DetailView() {
         await executeSell(pos.id);
       }
       setPortfolio(portfolio.filter((p) => p.symbol !== selectedSymbol));
-      toast.success(`Sold all ${selectedSymbol} positions`);
+      toast.success(`Closed all ${selectedSymbol} positions`);
     } catch (err) {
       log.warn("detail-view", "sell-all.failure", {
         symbol: selectedSymbol,
         error: err,
       });
-      toast.error("Failed to sell");
+      toast.error("Failed to close the positions");
     }
   };
 
@@ -265,35 +254,33 @@ export function DetailView() {
         ))}
       </div>
 
-      {/* Analysis card */}
+      {/* Risk label */}
       <div className="bg-[var(--bg-card)] rounded-xl p-3.5 border border-white/5 mb-4">
-        <div className="flex justify-between items-center mb-2.5">
-          <span className={`text-sm font-bold ${recColor}`}>
-            {a.recommendation}
-          </span>
-          <ScoreGauge score={a.compositeScore} />
+        <div className="mb-2">
+          <RiskBadge fallRisk={a.fallRisk} />
         </div>
+        <RiskDetails fallRisk={a.fallRisk} />
+      </div>
 
+      {/* Chart readings */}
+      <div className="bg-[var(--bg-card)] rounded-xl p-3.5 border border-white/5 mb-4">
+        <div className="text-xs font-bold text-slate-400 tracking-wider mb-1">
+          CHART READINGS
+        </div>
+        <div className="text-[11px] text-slate-500 mb-2">
+          These describe the chart. In our tests they didn&apos;t predict where
+          the price goes next.
+        </div>
         <div className="flex flex-wrap mb-2">
           {a.signals.map((s, i) => (
-            <SignalBadge key={i} type={s.type} label={s.label} />
+            <SignalBadge key={i} label={s.label} />
           ))}
         </div>
 
         <div className="space-y-1">
           {a.signals.map((s, i) => (
             <div key={i} className="text-[11px] text-slate-400">
-              <span
-                className={
-                  s.type === "buy"
-                    ? "text-emerald-400"
-                    : s.type === "sell"
-                      ? "text-rose-400"
-                      : "text-slate-600"
-                }
-              >
-                ●
-              </span>{" "}
+              <span className="text-slate-600">●</span>{" "}
               {s.detail}
             </div>
           ))}
@@ -310,17 +297,7 @@ export function DetailView() {
       <div className="grid grid-cols-2 gap-2 mb-4">
         <div className="bg-[var(--bg-card)] rounded-lg p-2.5">
           <div className="text-[10px] text-slate-600 mb-1">RSI (14)</div>
-          <div
-            className={`text-base font-bold ${
-              a.rsi < 30
-                ? "text-emerald-400"
-                : a.rsi > 70
-                  ? "text-rose-400"
-                  : "text-amber-400"
-            }`}
-          >
-            {a.rsi.toFixed(0)}
-          </div>
+          <div className="text-base font-bold">{a.rsi.toFixed(0)}</div>
         </div>
         <div className="bg-[var(--bg-card)] rounded-lg p-2.5">
           <div className="text-[10px] text-slate-600 mb-1">Bollinger</div>
@@ -340,10 +317,8 @@ export function DetailView() {
         </div>
         <div className="bg-[var(--bg-card)] rounded-lg p-2.5">
           <div className="text-[10px] text-slate-600 mb-1">MACD</div>
-          <div
-            className={`text-xs font-semibold ${a.macdHistogram > 0 ? "text-emerald-400" : "text-rose-400"}`}
-          >
-            {a.macdHistogram > 0 ? "Bullish" : "Bearish"} (
+          <div className="text-xs font-semibold">
+            {a.macdHistogram > 0 ? "Above zero" : "Below zero"} (
             {a.macdHistogram.toFixed(2)})
           </div>
         </div>
@@ -351,23 +326,21 @@ export function DetailView() {
 
       {/* Action buttons */}
       <div className="flex gap-2 mb-4">
-        {a.compositeScore >= 10 && (
-          <button
-            onClick={handleBuy}
-            disabled={buying}
-            className="flex-1 px-4 py-2.5 rounded-lg bg-gradient-to-r from-emerald-700 to-emerald-500 text-white text-xs font-bold border-none cursor-pointer hover:from-emerald-600 hover:to-emerald-400 transition-all disabled:opacity-50"
-          >
-            {buying
-              ? "Buying..."
-              : `Buy ~${suggestedShares} shares (~$${(suggestedShares * a.price).toFixed(0)})`}
-          </button>
-        )}
+        <button
+          onClick={handleBuy}
+          disabled={buying}
+          className="flex-1 px-4 py-2.5 rounded-lg bg-white/[0.05] border border-white/10 text-slate-200 text-xs font-bold cursor-pointer hover:bg-white/[0.08] transition-all disabled:opacity-50"
+        >
+          {buying
+            ? "Adding..."
+            : `Add ${suggestedShares} shares to portfolio ($${(suggestedShares * a.price).toFixed(0)})`}
+        </button>
         {owned.length > 0 && (
           <button
             onClick={handleSellAll}
-            className="flex-1 px-4 py-2.5 rounded-lg bg-gradient-to-r from-rose-700 to-rose-500 text-white text-xs font-bold border-none cursor-pointer hover:from-rose-600 hover:to-rose-400 transition-all"
+            className="flex-1 px-4 py-2.5 rounded-lg bg-white/[0.05] border border-white/10 text-slate-200 text-xs font-bold cursor-pointer hover:bg-white/[0.08] transition-all"
           >
-            Sell All {stock.symbol}
+            Close all {stock.symbol} positions
           </button>
         )}
       </div>

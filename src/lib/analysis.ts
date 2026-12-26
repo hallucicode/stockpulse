@@ -17,10 +17,10 @@ import {
   INDICATOR_CONFIG,
   SCORING_WEIGHTS,
   RECOMMENDATION_THRESHOLDS,
-  SELL_SIGNAL_CONFIG,
   QUALITY_GATE_CONFIG,
 } from "./config";
 import { deriveRiskLevels } from "./risk";
+import { assessFallRisk } from "./fall-risk";
 
 // ─── Phase 2.5 quality gate ───
 //
@@ -259,7 +259,7 @@ export function analyzeStock(symbol: string, history: HistoricalBar[]): Analysis
     score += W.bollingerLower;
     signals.push({
       label: "Below Lower Bollinger",
-      detail: "Price at lower band — potential bounce",
+      detail: "Price at or below its lower band",
       type: "buy",
       weight: W.bollingerLower,
       category: "mean_reversion",
@@ -268,7 +268,7 @@ export function analyzeStock(symbol: string, history: HistoricalBar[]): Analysis
     score += W.bollingerUpper;
     signals.push({
       label: "Above Upper Bollinger",
-      detail: "Price at upper band — potential pullback",
+      detail: "Price at or above its upper band",
       type: "sell",
       weight: W.bollingerUpper,
       category: "mean_reversion",
@@ -322,7 +322,7 @@ export function analyzeStock(symbol: string, history: HistoricalBar[]): Analysis
     score += W.weeklyDip;
     signals.push({
       label: "Sharp Weekly Dip",
-      detail: `Down ${Math.abs(weekChange).toFixed(1)}% this week — mean reversion likely`,
+      detail: `Down ${Math.abs(weekChange).toFixed(1)}% this week`,
       type: "buy",
       weight: W.weeklyDip,
       category: "mean_reversion",
@@ -331,7 +331,7 @@ export function analyzeStock(symbol: string, history: HistoricalBar[]): Analysis
     score += W.weeklyRally;
     signals.push({
       label: "Sharp Weekly Rally",
-      detail: `Up ${weekChange.toFixed(1)}% this week — pullback likely`,
+      detail: `Up ${weekChange.toFixed(1)}% this week`,
       type: "sell",
       weight: W.weeklyRally,
       category: "mean_reversion",
@@ -353,7 +353,7 @@ export function analyzeStock(symbol: string, history: HistoricalBar[]): Analysis
       score += W.capitulationVolume;
       signals.push({
         label: "Capitulation Volume",
-        detail: "Volume spike on sell-off — potential reversal",
+        detail: "Unusually high volume on a falling day",
         type: "buy",
         weight: W.capitulationVolume,
         category: "mean_reversion",
@@ -375,6 +375,7 @@ export function analyzeStock(symbol: string, history: HistoricalBar[]): Analysis
   // Always populated. Pure function of `history`, so deterministic for tests
   // and backtests. UI guards `risk?` for cached entries written before Phase 1.
   const risk = deriveRiskLevels(history);
+  const fallRisk = assessFallRisk(closes) ?? undefined;
 
   // ─── Phase 2.5 quality gate ───
   // Veto on penny / degenerate / illiquid / dormant names. Vetoed analyses
@@ -405,53 +406,7 @@ export function analyzeStock(symbol: string, history: HistoricalBar[]): Analysis
     recommendation,
     signals,
     risk,
+    fallRisk,
     qualityVeto: qualityVeto ?? undefined,
   };
-}
-
-// ─── Sell signal logic for portfolio ───
-
-export function getSellSignal(
-  analysis: Analysis,
-  buyPrice: number
-): { reason: string; urgency: "low" | "medium" | "high" } | null {
-  const plPct = ((analysis.price - buyPrice) / buyPrice) * 100;
-  const C = SELL_SIGNAL_CONFIG;
-
-  // Hard stop loss
-  if (plPct < C.hardStopLossPct) {
-    return {
-      reason: `Stop loss: down ${Math.abs(plPct).toFixed(1)}%`,
-      urgency: "high",
-    };
-  }
-
-  // Take profit
-  if (plPct > C.takeProfitPct) {
-    return { reason: `Take profit: up ${plPct.toFixed(1)}%`, urgency: "medium" };
-  }
-
-  // Technical sell signals
-  if (analysis.compositeScore <= C.strongBearishScore) {
-    return { reason: "Strong bearish signals detected", urgency: "high" };
-  }
-
-  if (
-    analysis.compositeScore <= C.bearishScoreLockGains &&
-    plPct > C.lockGainsMinProfitPct
-  ) {
-    return {
-      reason: "Bearish signals — consider locking in gains",
-      urgency: "low",
-    };
-  }
-
-  if (analysis.rsi > C.rsiOverboughtSellThreshold && plPct > 0) {
-    return {
-      reason: `RSI overbought at ${analysis.rsi.toFixed(0)} — sell into strength`,
-      urgency: "medium",
-    };
-  }
-
-  return null;
 }
